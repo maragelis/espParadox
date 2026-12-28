@@ -34,5 +34,11 @@
   },
   "1.6.2": {
     "en": "Store description: current bridge firmware and unofficial-app note. Works with bridge names that include the IP number (paradox-84.local)."
+  },
+  "1.6.3": {
+    "en": "Links to the project on GitHub (bridge firmware, browser installer, support)."
+  },
+  "1.6.4": {
+    "en": "New App Store description, app image and device images."
   }
 }

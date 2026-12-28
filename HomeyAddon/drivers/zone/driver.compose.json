@@ -3,7 +3,7 @@
   "class": "sensor",
   "capabilities": ["alarm_contact", "alarm_tamper", "alarm_battery", "paradox_bypassed"],
   "platforms": ["local"],
-  "images": { "small": "/drivers/zone/assets/images/small.png", "large": "/drivers/zone/assets/images/large.png", "xlarge": "/drivers/zone/assets/images/xlarge.png" },
+  "images": { "small": "/drivers/zone/assets/images/small.png", "large": "/drivers/zone/assets/images/large.png" },
   "connectivity": ["lan"],
   "energy": { "batteries": ["OTHER"] },
   "pair": [

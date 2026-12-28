@@ -6,7 +6,7 @@
     "alarm_generic": { "title": { "en": "Alarm" } }
   },
   "platforms": ["local"],
-  "images": { "small": "/drivers/area/assets/images/small.png", "large": "/drivers/area/assets/images/large.png", "xlarge": "/drivers/area/assets/images/xlarge.png" },
+  "images": { "small": "/drivers/area/assets/images/small.png", "large": "/drivers/area/assets/images/large.png" },
   "connectivity": ["lan"],
   "pair": [
     { "id": "bridge" },
