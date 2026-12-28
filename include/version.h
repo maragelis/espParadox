@@ -58,4 +58,5 @@
 //   1.20.5 Manual: fixed garbled bridge address lines
 //   1.22.0 SIM800L GSM modem (Settings -> SMS): SMS alerts, call on alarm, status and
 //          arm / disarm by SMS. (1.21.0 = ESP32-C5 build, branch esp32-c5)
-#define FW_VERSION "1.22.0"
+//   1.23.0 Panel link + SMS modem in their own higher-priority task; 2 KB panel serial buffer
+#define FW_VERSION "1.23.0"

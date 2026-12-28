@@ -12,6 +12,7 @@
 #include "display.h"
 
 String memBootLog();  // main.cpp: free memory after each start-up step
+#include "alarmlock.h"
 #include "gsm.h"
 #include "homekit.h"
 #include "passthrough.h"
@@ -178,7 +179,10 @@ bool parseNum(String s, long lo, long hi, long& out) {
 }
 
 void applySettings(const Settings& n, const char* how) {
-  cfg = n;
+  {
+    AlarmLock lock;  // the alarm task reads the login and SMS settings
+    cfg = n;
+  }
   settingsSave();
   Serial.printf("[settings] %s, rebooting\n", how);
   restartAtMs = millis() + 1500;

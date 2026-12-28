@@ -11,6 +11,7 @@
 #include <WiFi.h>
 #include <time.h>
 
+#include "alarmlock.h"
 #include "config.h"
 #include "display.h"
 #include "events.h"
@@ -26,7 +27,25 @@
 #include "zones.h"
 #include "web.h"
 
+// The alarm task runs the panel link and the SMS modem at a higher priority than loop(), so a
+// slow web page, MQTT broker or HomeKit pairing can't delay an alarm text. Everything in
+// loop() uses `panel`, a copy of the driver's state refreshed by panel.sync().
+static paradox::Panel panelDriver;
 static paradox::Panel panel;
+static TaskHandle_t alarmTaskHandle = nullptr;
+
+static void alarmStep() {
+  AlarmLock lock;
+  panelDriver.loop();
+  gsmLoop();
+}
+
+static void alarmTask(void*) {
+  for (;;) {
+    alarmStep();
+    vTaskDelay(pdMS_TO_TICKS(5));
+  }
+}
 static void memStep(const char* step);  // boot memory log (below)
 
 // ---------------------------------------------------------------------------
@@ -261,6 +280,8 @@ static void printStatus() {
   const char* t[32];
   int nt = listTroubles(panel.system(), t, 32);
   for (int k = 0; k < nt; k++) Serial.printf("Trouble: %s\n", t[k]);
+  if (alarmTaskHandle)
+    Serial.printf("Alarm task: %u bytes of stack never used\n", (unsigned)uxTaskGetStackHighWaterMark(alarmTaskHandle));
   if (panel.lastAction()[0]) Serial.printf("Last action: %s\n", panel.lastAction());
 }
 
@@ -421,8 +442,11 @@ void setup() {
   displayBegin();  // does nothing when the display is disabled
   memStep("display");
 
+  Serial2.setRxBufferSize(2048);  // ~2 s of panel data (default 256 bytes: ~0.25 s)
   Serial2.begin(PARADOX_BAUD, SERIAL_8N1, cfg.rxPin, cfg.txPin);
-  panel.begin(Serial2);
+  panelDriver.begin(Serial2);
+  panelDriver.onEvent = gsmEvent;  // straight from the alarm task
+  panel.attach(panelDriver);
   zonesBegin(panel);  // local zone settings + cached panel configuration
   panel.onEvent = [](const paradox::Event& e) {
     char text[96];
@@ -430,12 +454,14 @@ void setup() {
     Serial.printf("[event] %02u:%02u %s (group %u sub %u area %u)\n", e.hour, e.minute, text, e.group,
                   e.sub, e.partition);
     mqttPublishEvent(e);
-    gsmEvent(e);
   };
   memStep("panel + zones");
 
-  gsmBegin(panel);  // before WiFi: SMS works without it
-  memStep("gsm");
+  gsmBegin(panelDriver);
+  // Started before WiFi: the panel link and SMS don't need it.
+  xTaskCreateUniversal(alarmTask, "alarm", 8192, nullptr, 3, &alarmTaskHandle, ARDUINO_RUNNING_CORE);
+  if (!alarmTaskHandle) Serial.println("[alarm] could not start the task - running in the main loop");
+  memStep("gsm + alarm task");
 
   netBegin();
   memStep("wifi + mdns");
@@ -486,19 +512,19 @@ static void resetButtonLoop() {
 }
 
 void loop() {
+  if (!alarmTaskHandle) alarmStep();
+  panel.sync();  // fresh copy of the panel state; new events -> console, MQTT
   resetButtonLoop();
   netLoop();
   passthroughLoop();
   webLoop();
   consoleLoop();
-  gsmLoop();
   if (passthroughMode()) {
     // BabyWare mode: panel driver, MQTT, HomeKit, network OTA and display pages stay
     // stopped until the bridge reboots.
     displayLoop(panel);  // backlight button only (notice is frozen)
     return;
   }
-  panel.loop();
   otaLoop();
   mqttLoop();
   homekitLoop();

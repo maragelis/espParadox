@@ -2,6 +2,8 @@
 
 #include <Preferences.h>
 
+#include "alarmlock.h"
+
 namespace {
 
 paradox::Panel* panel = nullptr;
@@ -92,9 +94,12 @@ bool zoneEnabled(int z) {
 
 bool zoneSet(int z, const String& label, ZoneMode m, ZoneSensor s) {
   if (z < 0 || z >= paradox::kZones || label.length() > kCustomLabelLen) return false;
-  strlcpy(customLabel[z], label.c_str(), sizeof customLabel[z]);
-  mode[z] = m;
-  sensor[z] = s;
+  {
+    AlarmLock lock;  // the alarm task uses the names in SMS texts
+    strlcpy(customLabel[z], label.c_str(), sizeof customLabel[z]);
+    mode[z] = m;
+    sensor[z] = s;
+  }
   revision++;
   Preferences prefs;
   prefs.begin(kZonesNs, false);
@@ -115,6 +120,7 @@ void zonesResetLocal() {
   prefs.begin(kZonesNs, false);
   prefs.clear();
   prefs.end();
+  AlarmLock lock;
   for (int z = 0; z < paradox::kZones; z++) {
     customLabel[z][0] = '\0';
     mode[z] = ZoneMode::Auto;

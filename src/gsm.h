@@ -21,9 +21,12 @@ struct GsmInfo {
   String status;        // human readable
 };
 
-void gsmBegin(paradox::Panel& panel);
+// Run by the alarm task, with the AlarmLock held (gsmBegin: before the task starts).
+void gsmBegin(paradox::Panel& driver);
 void gsmLoop();
 void gsmEvent(const paradox::Event& e);  // every panel event
+
+// For loop():
 bool gsmTest(bool call, String& message);  // test SMS (or call) to all numbers
 GsmInfo gsmInfo();
 

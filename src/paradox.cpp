@@ -1,5 +1,6 @@
 #include "paradox.h"
 
+#include "alarmlock.h"
 #include "settings.h"
 
 namespace paradox {
@@ -159,6 +160,41 @@ void Panel::begin(HardwareSerial& port) {
   nextAttemptMs_ = millis() + 1000;
 }
 
+// ---- view of a driver that runs in another task --------------------------------------
+
+// Run a command on the driver and show its result at once.
+template <typename F>
+bool Panel::viaDriver(F f) {
+  AlarmLock lock;
+  bool ok = f(*driver_);
+  static_cast<PanelData&>(*this) = *driver_;
+  return ok;
+}
+
+void Panel::attach(Panel& driver) {
+  driver_ = &driver;
+  viaDriver([](Panel&) { return true; });
+}
+
+void Panel::sync() {
+  {
+    AlarmLock lock;
+    driver_->rawDump = rawDump;
+    static_cast<PanelData&>(*this) = *driver_;
+  }
+  if (seenConfigReads_ != configReads_) {
+    seenConfigReads_ = configReads_;
+    if (onConfigRead) onConfigRead(snapshot());
+  }
+  // A handler may send a command, which refreshes this copy: count up from the event numbers.
+  while (seenEvents_ != eventTotal_) {
+    if (eventTotal_ - seenEvents_ > (uint32_t)eventCount_) seenEvents_ = eventTotal_ - eventCount_;  // too old, gone
+    const Event e = event(eventTotal_ - seenEvents_ - 1);
+    seenEvents_++;
+    if (onEvent) onEvent(e);
+  }
+}
+
 const Event& Panel::event(int i) const {
   int idx = (eventHead_ - 1 - i + kMaxEvents) % kMaxEvents;
   return events_[idx];
@@ -213,6 +249,7 @@ bool Panel::enqueue(const uint8_t* frame, Pending kind, const char* desc) {
 }
 
 bool Panel::action(uint8_t code, uint8_t arg, const char* desc) {
+  if (driver_) return viaDriver([&](Panel& d) { return d.action(code, arg, desc); });
   uint8_t m[kMsgLen] = {0};
   m[0] = 0x40;
   m[2] = code;
@@ -224,6 +261,7 @@ bool Panel::action(uint8_t code, uint8_t arg, const char* desc) {
 }
 
 bool Panel::setTime(uint16_t year, uint8_t month, uint8_t day, uint8_t hour, uint8_t minute) {
+  if (driver_) return viaDriver([&](Panel& d) { return d.setTime(year, month, day, hour, minute); });
   uint8_t m[kMsgLen] = {0};
   m[0] = 0x30;
   m[4] = year / 100;
@@ -306,6 +344,10 @@ void Panel::dropLink(const char* why, uint32_t retryMs) {
 }
 
 void Panel::disconnect() {
+  if (driver_) {
+    viaDriver([&](Panel& d) { d.disconnect(); return true; });
+    return;
+  }
   if (stopped_) return;
   if (state_ != LinkState::Disconnected) sendClose();  // fire and forget
   stopped_ = true;
@@ -325,6 +367,10 @@ void Panel::sendClose() {
 }
 
 void Panel::connect() {
+  if (driver_) {
+    viaDriver([&](Panel& d) { d.connect(); return true; });
+    return;
+  }
   if (!stopped_) return;
   stopped_ = false;
   refusals_ = 0;
@@ -358,6 +404,10 @@ void Panel::onTimeout() {
 }
 
 void Panel::beginPassthrough() {
+  if (driver_) {
+    viaDriver([&](Panel& d) { d.beginPassthrough(); return true; });
+    return;
+  }
   if (passthrough_) return;
   if (state_ != LinkState::Disconnected) sendClose();  // end our session cleanly
   passthrough_ = true;
@@ -366,6 +416,10 @@ void Panel::beginPassthrough() {
 }
 
 void Panel::endPassthrough() {
+  if (driver_) {
+    viaDriver([&](Panel& d) { d.endPassthrough(); return true; });
+    return;
+  }
   if (!passthrough_) return;
   passthrough_ = false;
   rxLen_ = 0;
@@ -646,10 +700,11 @@ void Panel::finishConfigRead() {
   int enabled = 0;
   for (int z = 0; z < kZones; z++) enabled += zones_[z].panelEnabled();
   Serial.printf("[paradox] configuration read: %d of %d zones enabled in the panel\n", enabled, kZones);
-  if (onConfigRead) onConfigRead(snapshot());
+  configReads_++;  // the view saves it (flash writes don't belong in the alarm task)
 }
 
 bool Panel::rereadConfig() {
+  if (driver_) return viaDriver([&](Panel& d) { return d.rereadConfig(); });
   if (state_ != LinkState::Online || configReading()) return false;
   configBlockFailed_ = false;
   configBlock_ = 0;
@@ -675,6 +730,10 @@ PanelConfig Panel::snapshot() const {
 }
 
 void Panel::restore(const PanelConfig& c) {
+  if (driver_) {
+    viaDriver([&](Panel& d) { d.restore(c); return true; });
+    return;
+  }
   if (c.magic != PanelConfig::kMagic) return;
   if (c.definitionsValid && PanelInfo::productIdKnown(c.productId)) {
     for (int z = 0; z < kZones; z++) {
@@ -728,6 +787,7 @@ void Panel::addEvent(const Event& e) {
   events_[eventHead_] = e;
   eventHead_ = (eventHead_ + 1) % kMaxEvents;
   if (eventCount_ < kMaxEvents) eventCount_++;
+  eventTotal_++;
   if (onEvent) onEvent(e);
 }
 

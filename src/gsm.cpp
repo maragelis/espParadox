@@ -2,6 +2,7 @@
 
 #include <time.h>
 
+#include "alarmlock.h"
 #include "events.h"
 #include "settings.h"
 #include "sim800.h"
@@ -241,6 +242,7 @@ void gsmBegin(paradox::Panel& p) {
   if (!cfg.gsmEnabled) return;
   phoneList(cfg.gsmNumbers.c_str(), numbers);
   Serial1.setRxBufferSize(1024);
+  Serial1.setTxBufferSize(512);  // a whole SMS: writing it never waits
   Serial1.begin(9600, SERIAL_8N1, cfg.gsmRxPin, cfg.gsmTxPin);
   modem.write = [](const char* d, size_t n) { Serial1.write((const uint8_t*)d, n); };
   modem.log = [](const char* t) { Serial.printf("[gsm] %s\n", t); };
@@ -286,6 +288,7 @@ void gsmEvent(const paradox::Event& e) {
 }
 
 bool gsmTest(bool call, String& message) {
+  AlarmLock lock;
   if (!started) {
     message = "SMS is off - turn it on and save first";
     return false;
@@ -301,6 +304,7 @@ bool gsmTest(bool call, String& message) {
 }
 
 GsmInfo gsmInfo() {
+  AlarmLock lock;
   GsmInfo i;
   i.enabled = cfg.gsmEnabled;
   if (!started) {
