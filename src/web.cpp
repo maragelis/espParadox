@@ -12,6 +12,7 @@
 #include "display.h"
 
 String memBootLog();  // main.cpp: free memory after each start-up step
+#include "gsm.h"
 #include "homekit.h"
 #include "passthrough.h"
 #include "mqtt.h"
@@ -139,6 +140,15 @@ void handleGetConfig() {
   d["haDiscovery"] = cfg.haDiscovery;
   d["haPrefix"] = cfg.haPrefix;
   d["mqttStatus"] = mqttStatus();
+  d["gsmEnabled"] = cfg.gsmEnabled;
+  d["gsmRxPin"] = cfg.gsmRxPin;
+  d["gsmTxPin"] = cfg.gsmTxPin;
+  d["gsmNumbers"] = cfg.gsmNumbers;
+  d["gsmCall"] = cfg.gsmCall;
+  d["gsmArmEvents"] = cfg.gsmArmEvents;
+  d["gsmStatusCmd"] = cfg.gsmStatusCmd;
+  d["gsmControl"] = cfg.gsmControl;
+  d["gsmPinSet"] = cfg.gsmPin.length() > 0;
   d["otaNetwork"] = cfg.otaNetwork;
   d["version"] = FW_VERSION;
   // Valid UART pins with the display on (T-Display) and off (other boards).
@@ -231,6 +241,21 @@ void handleSetConfig() {
   n.haPrefix = arg("haPrefix");
   while (n.haPrefix.endsWith("/")) n.haPrefix.remove(n.haPrefix.length() - 1);
   n.otaNetwork = server.arg("otaNetwork") == "on";
+  n.gsmEnabled = server.arg("gsmEnabled") == "on";
+  n.gsmCall = server.arg("gsmCall") == "on";
+  n.gsmArmEvents = server.arg("gsmArmEvents") == "on";
+  n.gsmStatusCmd = server.arg("gsmStatusCmd") == "on";
+  n.gsmControl = server.arg("gsmControl") == "on";
+  secret("gsmPin", n.gsmPin);  // empty = keep
+  {
+    bool ok;
+    String list = gsmNormalizeNumbers(arg("gsmNumbers"), ok);
+    if (!ok) return reply(false, "SMS: up to 4 phone numbers with country code, separated by commas, e.g. +306912345678");
+    n.gsmNumbers = list;
+    long p;
+    if (parseNum(arg("gsmRxPin"), 0, 39, p)) n.gsmRxPin = p;
+    if (parseNum(arg("gsmTxPin"), 0, 39, p)) n.gsmTxPin = p;
+  }
 
   long rx, tx, mport;
   if (!parseNum(arg("rxPin"), 0, 39, rx)) return reply(false, "Invalid RX pin");
@@ -709,6 +734,30 @@ void webBegin(paradox::Panel& p) {
     if (!cfg.homekitEnabled) return reply(false, "HomeKit is off");
     homekitNewCode();
     reply(true, "New setup code created");
+  });
+  // ---- SMS modem ----
+  server.on("/api/gsm", HTTP_GET, [] {
+    if (!auth()) return;
+    GsmInfo g = gsmInfo();
+    JsonDocument d;
+    d["enabled"] = g.enabled;
+    d["ready"] = g.ready;
+    d["registered"] = g.registered;
+    d["signal"] = g.signal;
+    d["queued"] = g.queued;
+    d["sent"] = g.sent;
+    d["failed"] = g.failed;
+    d["locked"] = g.locked;
+    d["status"] = g.status;
+    String s;
+    serializeJson(d, s);
+    server.send(200, "application/json", s);
+  });
+  server.on("/api/gsm/test", HTTP_POST, [] {
+    if (!auth()) return;
+    String m;
+    bool ok = gsmTest(server.arg("call") == "1", m);
+    reply(ok, m.c_str());
   });
   // Old Home Assistant discovery entries (other Paradox integrations / earlier bridges)
   server.on("/api/mqtt/ha-scan", HTTP_GET, [] {

@@ -4,6 +4,7 @@
 #include <Preferences.h>
 
 #include "config.h"
+#include "gsm.h"
 
 Settings cfg;
 
@@ -13,7 +14,8 @@ constexpr const char* kNs = "bridge";
 constexpr const char* kKeys[] = {"wifiSsid", "wifiPass", "apSsid",   "apPass",   "hostname", "webUser",  "webPass",
                                  "rxPin",    "txPin",    "pcPass",   "labels",   "ntp",
                                  "tz",       "display",  "mqttOn",   "mqttHost", "mqttPort", "mqttUser", "mqttPass",
-                                 "mqttBase", "mqttCtl",  "haDisc",   "haPrefix", "otaNet",   "mqttRetZ", "mqttRetP", "staticIp", "ip",       "subnet",   "gateway",  "dns1",     "dns2",     "loginMeth", "userCode", "hkOn",     "hkCode",   "ptPort",   "ipPass"};
+                                 "mqttBase", "mqttCtl",  "haDisc",   "haPrefix", "otaNet",   "mqttRetZ", "mqttRetP", "staticIp", "ip",       "subnet",   "gateway",  "dns1",     "dns2",     "loginMeth", "userCode", "hkOn",     "hkCode",   "ptPort",   "ipPass",
+                                 "gsmOn", "gsmRx", "gsmTx", "gsmNums", "gsmCall", "gsmArm", "gsmStat", "gsmCtl", "gsmPin"};
 // Usable on any ESP32 board. Excluded: 0/1/3 (boot button, USB serial),
 // 6-11 (flash), 12 (strapping: idle-high panel TX would break boot).
 constexpr uint8_t kOutputPins[] = {2, 13, 15, 17, 21, 22, 25, 26, 27, 32, 33};
@@ -83,6 +85,15 @@ void settingsLoad() {
   cfg.mqttRetainPanel = p.getBool("mqttRetP", MQTT_RETAIN_PANEL);
   cfg.haDiscovery = p.getBool("haDisc", MQTT_HA_DISCOVERY);
   cfg.haPrefix = p.getString("haPrefix", MQTT_HA_PREFIX);
+  cfg.gsmEnabled = p.getBool("gsmOn", GSM_ENABLED);
+  cfg.gsmRxPin = p.getUChar("gsmRx", GSM_RX_PIN);
+  cfg.gsmTxPin = p.getUChar("gsmTx", GSM_TX_PIN);
+  cfg.gsmNumbers = p.getString("gsmNums", GSM_NUMBERS);
+  cfg.gsmCall = p.getBool("gsmCall", GSM_CALL);
+  cfg.gsmArmEvents = p.getBool("gsmArm", GSM_ARM_EVENTS);
+  cfg.gsmStatusCmd = p.getBool("gsmStat", GSM_STATUS_CMD);
+  cfg.gsmControl = p.getBool("gsmCtl", GSM_CONTROL);
+  cfg.gsmPin = p.getString("gsmPin", GSM_PIN);
   cfg.otaNetwork = p.getBool("otaNet", OTA_NETWORK_ENABLED);
   bool complete = true;
   for (const char* k : kKeys)
@@ -144,6 +155,15 @@ void settingsSave() {
   p.putBool("mqttRetP", cfg.mqttRetainPanel);
   p.putBool("haDisc", cfg.haDiscovery);
   p.putString("haPrefix", cfg.haPrefix);
+  p.putBool("gsmOn", cfg.gsmEnabled);
+  p.putUChar("gsmRx", cfg.gsmRxPin);
+  p.putUChar("gsmTx", cfg.gsmTxPin);
+  p.putString("gsmNums", cfg.gsmNumbers);
+  p.putBool("gsmCall", cfg.gsmCall);
+  p.putBool("gsmArm", cfg.gsmArmEvents);
+  p.putBool("gsmStat", cfg.gsmStatusCmd);
+  p.putBool("gsmCtl", cfg.gsmControl);
+  p.putString("gsmPin", cfg.gsmPin);
   p.putBool("otaNet", cfg.otaNetwork);
   p.end();
 }
@@ -232,6 +252,21 @@ const char* settingsValidate(const Settings& n) {
   if (n.passthroughPort < 1024 || n.passthroughPort == 1201 || n.passthroughPort == 3232)
     return "BabyWare pass-through port: 1024-65535 (not 1201 or 3232, used by HomeKit / OTA)";
   if (n.ip150Password.isEmpty() || n.ip150Password.length() > 32) return "IP password (BabyWare): 1-32 characters";
+  if (n.gsmEnabled) {
+    if (!settingsRxPinValid(n.gsmRxPin, n.displayEnabled)) return "SMS modem: that RX pin can't be used on this board";
+    if (!settingsTxPinValid(n.gsmTxPin, n.displayEnabled)) return "SMS modem: that TX pin can't be used on this board";
+    if (n.gsmRxPin == n.gsmTxPin) return "SMS modem: RX and TX must be different pins";
+    for (uint8_t p : {n.gsmRxPin, n.gsmTxPin})
+      if (p == n.rxPin || p == n.txPin) return "SMS modem: that pin is already used for the panel";
+    bool ok;
+    if (gsmNormalizeNumbers(n.gsmNumbers, ok).isEmpty() || !ok)
+      return "SMS: enter 1 to 4 phone numbers with country code, e.g. +306912345678";
+    if (n.gsmControl || n.gsmPin.length()) {
+      if (n.gsmPin.length() < 4 || n.gsmPin.length() > 8) return "SMS control needs a PIN of 4 to 8 digits";
+      for (char c : n.gsmPin)
+        if (c < '0' || c > '9') return "SMS PIN: digits only";
+    }
+  }
   if (n.homekitEnabled && n.wifiSsid.isEmpty()) return "HomeKit needs your WiFi network (Network tab)";
   if (n.mqttEnabled && n.mqttHost.isEmpty()) return "MQTT broker address is required";
   if (n.mqttHost.length() > 64) return "MQTT broker address is too long";
@@ -281,6 +316,15 @@ void settingsToJson(JsonObject o) {
   o["mqttRetainPanel"] = cfg.mqttRetainPanel;
   o["haDiscovery"] = cfg.haDiscovery;
   o["haPrefix"] = cfg.haPrefix;
+  o["gsmEnabled"] = cfg.gsmEnabled;
+  o["gsmRxPin"] = cfg.gsmRxPin;
+  o["gsmTxPin"] = cfg.gsmTxPin;
+  o["gsmNumbers"] = cfg.gsmNumbers;
+  o["gsmCall"] = cfg.gsmCall;
+  o["gsmArmEvents"] = cfg.gsmArmEvents;
+  o["gsmStatusCmd"] = cfg.gsmStatusCmd;
+  o["gsmControl"] = cfg.gsmControl;
+  o["gsmPin"] = cfg.gsmPin;
   o["otaNetwork"] = cfg.otaNetwork;
 }
 
@@ -332,5 +376,14 @@ void settingsFromJson(JsonObjectConst o, Settings& s) {
   boolean("mqttRetainPanel", s.mqttRetainPanel);
   boolean("haDiscovery", s.haDiscovery);
   str("haPrefix", s.haPrefix);
+  boolean("gsmEnabled", s.gsmEnabled);
+  u8("gsmRxPin", s.gsmRxPin);
+  u8("gsmTxPin", s.gsmTxPin);
+  str("gsmNumbers", s.gsmNumbers);
+  boolean("gsmCall", s.gsmCall);
+  boolean("gsmArmEvents", s.gsmArmEvents);
+  boolean("gsmStatusCmd", s.gsmStatusCmd);
+  boolean("gsmControl", s.gsmControl);
+  str("gsmPin", s.gsmPin);
   boolean("otaNetwork", s.otaNetwork);
 }

@@ -81,6 +81,17 @@
 // ---- Apple HomeKit (built in, HomeSpan) - only one of MQTT / HomeKit can be on ----
 #define HOMEKIT_ENABLED     0
 
+// ---- SIM800L GSM modem: SMS alerts, call on alarm, SMS commands --------------
+#define GSM_ENABLED       0
+#define GSM_RX_PIN        33          // ESP32 RX <- SIM800L TXD
+#define GSM_TX_PIN        32          // ESP32 TX -> SIM800L RXD (through a divider: 2.8 V logic)
+#define GSM_NUMBERS       ""          // up to 4, international format: "+30..., +30..."
+#define GSM_CALL          1           // ring the numbers when an alarm starts
+#define GSM_ARM_EVENTS    0           // also text every arm / disarm
+#define GSM_STATUS_CMD    1           // answer the text STATUS
+#define GSM_CONTROL       0           // accept arm / disarm texts (needs GSM_PIN)
+#define GSM_PIN           ""          // 4-8 digits
+
 // ---- OTA firmware updates --------------------------------------------------
 // Web upload (Settings page) is always available behind the web login.
 // Network upload from PlatformIO (ArduinoOTA, password = web password):

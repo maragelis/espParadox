@@ -56,4 +56,6 @@
 //   1.20.3 /api/status streamed in 1 KB pieces (was one 18 KB String: ~40 KB RAM peak per request)
 //   1.20.4 Display frame buffer 8-bit (32 KB instead of 65 KB RAM)
 //   1.20.5 Manual: fixed garbled bridge address lines
-#define FW_VERSION "1.20.5"
+//   1.22.0 SIM800L GSM modem (Settings -> SMS): SMS alerts, call on alarm, status and
+//          arm / disarm by SMS. (1.21.0 = ESP32-C5 build, branch esp32-c5)
+#define FW_VERSION "1.22.0"

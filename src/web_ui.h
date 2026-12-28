@@ -150,6 +150,7 @@ button.primary{background:var(--info);border-color:var(--info);color:#fff}button
  <button type="button" data-go="panel">Panel</button>
  <button type="button" data-go="zones">Zones</button>
  <button type="button" data-go="mqtt">Smart home</button>
+ <button type="button" data-go="sms">SMS</button>
  <button type="button" data-go="security">Security</button>
  <button type="button" data-go="system">System</button>
  <span style="flex:1"></span>
@@ -244,6 +245,28 @@ button.primary{background:var(--info);border-color:var(--info);color:#fff}button
 <fieldset data-tab="system"><legend>Board</legend>
  <label>TTGO T-Display screen<input name="displayEnabled" type="checkbox"></label>
  <div class="hint">Untick for other ESP32 boards: the screen is never initialised and its pins (4, 5, 14, 16, 18, 19, 23, 34, 35) become free for the panel UART.</div>
+</fieldset>
+<fieldset data-tab="sms"><legend>SMS modem (SIM800L)</legend>
+ <label>Use the modem<input name="gsmEnabled" type="checkbox"></label>
+ <div class="hint" id="gsmState"></div>
+ <label>Phone numbers<input name="gsmNumbers" maxlength="90" placeholder="+306912345678, +306987654321"></label>
+ <div class="hint">1 to 4 numbers with country code, separated by commas. Alerts go to all of them, and only they can send commands. Each SMS and call is charged by your operator.</div>
+ <label>RX pin (from modem TXD)<select name="gsmRxPin"></select></label>
+ <label>TX pin (to modem RXD)<select name="gsmTxPin"></select></label>
+ <div class="hint">The modem needs its own 4 V supply (up to 2 A), a 2G network and a SIM card without SIM PIN. Wiring: see the manual.</div>
+</fieldset>
+<fieldset data-tab="sms"><legend>Alerts</legend>
+ <div class="hint" style="margin-bottom:8px">Always sent: alarms, tamper, AC failure and panel battery (and when they are restored).</div>
+ <label>Ring on alarm<input name="gsmCall" type="checkbox"></label>
+ <div class="hint">Rings each number for up to 25 seconds, without a voice message. Rejecting the call moves on to the next number; disarming stops it.</div>
+ <label>Arm / disarm<input name="gsmArmEvents" type="checkbox"></label>
+ <div class="actions"><button type="button" id="gsmTestSms">Send test SMS</button><button type="button" id="gsmTestCall">Test call</button></div>
+</fieldset>
+<fieldset data-tab="sms"><legend>Commands by SMS</legend>
+ <label>Answer STATUS<input name="gsmStatusCmd" type="checkbox"></label>
+ <label>Arm / disarm by SMS<input name="gsmControl" type="checkbox"></label>
+ <label>PIN<input name="gsmPin" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password"></label>
+ <div class="hint">4 to 8 digits. Don't use a keypad code: the PIN stays readable in your phone's sent messages. Texts: <code>ARM 1234</code>, <code>STAY 1234</code>, <code>SLEEP 1234</code>, <code>DISARM 1234</code>; add 1 or 2 for one area. Sender numbers can be faked, so anyone who learns the PIN could disarm. 5 wrong PINs lock SMS control for an hour.</div>
 </fieldset>
 <fieldset data-tab="system"><legend>Panel connection pins</legend>
  <label>RX pin (from panel TX)<select name="rxPin"></select></label>
@@ -375,6 +398,10 @@ async function load(){
  f.mqttPassword.placeholder=c.mqttPasswordSet?'•••••• (unchanged)':'none';
  document.getElementById('mqttState').textContent='Status: '+c.mqttStatus;
  opts(f.rxPin,pinCfg[c.displayEnabled?'display':'generic'].rx,c.rxPin);opts(f.txPin,pinCfg[c.displayEnabled?'display':'generic'].tx,c.txPin);
+ for(const k of ['gsmEnabled','gsmCall','gsmArmEvents','gsmStatusCmd','gsmControl'])f[k].checked=c[k];
+ f.gsmNumbers.value=c.gsmNumbers;f.gsmPin.placeholder=c.gsmPinSet?'•••• (unchanged)':'';
+ {const pk=pinCfg[c.displayEnabled?'display':'generic'];opts(f.gsmRxPin,pk.rx,c.gsmRxPin);opts(f.gsmTxPin,pk.tx,c.gsmTxPin)}
+ loadGsm();
  const keep='Leave empty to keep the current password';
  f.wifiPassword.placeholder=c.wifiPasswordSet?'•••••• (unchanged)':'none';
  f.apPassword.placeholder=c.apPasswordSet?'•••••• (unchanged)':'';
@@ -384,6 +411,13 @@ async function load(){
 async function post(url,body){
  try{const r=await fetch(url,{method:'POST',body});const j=await r.json();show(j.message,!j.ok);
   if(j.ok&&/Reboot/i.test(j.message))setTimeout(()=>location.reload(),12000)}catch(e){show('Request failed',true)}}
+async function loadGsm(){
+ try{const g=await (await fetch('/api/gsm')).json();
+  document.getElementById('gsmState').textContent='Status: '+g.status+(g.enabled?' - '+g.sent+' SMS sent'+(g.failed?', '+g.failed+' failed':'')+(g.queued?', '+g.queued+' waiting':'')+(g.locked?' - SMS control is locked (wrong PINs)':''):'')}catch(e){}
+}
+setInterval(()=>{if(!document.getElementById('gsmState').closest('fieldset').hidden)loadGsm()},5000);
+document.getElementById('gsmTestSms').onclick=async()=>{const j=await api('/api/gsm/test',new URLSearchParams());show(j.message,!j.ok);loadGsm()};
+document.getElementById('gsmTestCall').onclick=async()=>{const j=await api('/api/gsm/test',new URLSearchParams({call:1}));show(j.message,!j.ok);loadGsm()};
 let pinCfg=null,ipCur=null,integrationSaved=null;
 // ---- smart home: MQTT or HomeKit ----
 function integrationBoxes(){
@@ -413,7 +447,7 @@ document.getElementById('ipCurrent').onclick=()=>{if(!ipCur||!ipCur.connected){s
  f.ip.value=ipCur.ip;f.subnet.value=ipCur.subnet;f.gateway.value=ipCur.gateway;f.dns1.value=ipCur.dns1;f.dns2.value=(ipCur.dns2&&ipCur.dns2!=='0.0.0.0')?ipCur.dns2:'';
  show('Filled in the current address - make sure your router won\'t give it to another device (reserve it, or pick one outside the DHCP range).')};
 f.displayEnabled.onchange=()=>{if(!pinCfg)return;const k=f.displayEnabled.checked?'display':'generic';
- const rx=+f.rxPin.value,tx=+f.txPin.value;opts(f.rxPin,pinCfg[k].rx,rx);opts(f.txPin,pinCfg[k].tx,tx);
+ const rx=+f.rxPin.value,tx=+f.txPin.value;opts(f.rxPin,pinCfg[k].rx,rx);opts(f.txPin,pinCfg[k].tx,tx);opts(f.gsmRxPin,pinCfg[k].rx,+f.gsmRxPin.value);opts(f.gsmTxPin,pinCfg[k].tx,+f.gsmTxPin.value);
  if(!pinCfg[k].rx.includes(rx)||!pinCfg[k].tx.includes(tx))show('A selected pin is used by the display - check the RX/TX pins',true)};
 f.onsubmit=e=>{e.preventDefault();saveAll()};
 f.integration.onchange=integrationBoxes;

@@ -46,6 +46,7 @@ th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertic
 <li><a href="#zones">Zones</a></li>
 <li><a href="#smarthome">Smart home: MQTT or HomeKit</a></li>
 <li><a href="#homey">Homey app</a></li>
+<li><a href="#sms">SMS alerts and calls (SIM800L)</a></li>
 <li><a href="#babyware">BabyWare through the bridge</a></li>
 <li><a href="#updates">Firmware updates and backups</a></li>
 <li><a href="#recovery">Forgot the password / can't reach the bridge</a></li>
@@ -135,6 +136,7 @@ Your panel keeps protecting the house on its own. Don't rely on Homey, Home Assi
 <tr><td>Panel</td><td>Login method, PC password [911] or user code, read configuration from panel</td></tr>
 <tr><td>Zones</td><td>Name, contact / motion, Auto / Always / Never per zone</td></tr>
 <tr><td>Smart home</td><td>Nothing / MQTT / Apple HomeKit and their settings</td></tr>
+<tr><td>SMS</td><td>SIM800L modem: phone numbers, alerts, commands by SMS</td></tr>
 <tr><td>Security</td><td>Web user, change password</td></tr>
 <tr><td>System</td><td>Board / display, panel pins, time zone, network firmware upload, reset to defaults, backup / restore, firmware update</td></tr>
 </table></div>
@@ -174,6 +176,27 @@ Your panel keeps protecting the house on its own. Don't rely on Homey, Home Assi
 <li>Timeline entries say who armed / disarmed. Homey doesn't tell apps which Homey user tapped a button - use the flow card <i>Set alarm mode &hellip; as [who]</i> (e.g. with the Name tag of a presence trigger) to record a person.</li>
 <li><b>Changed the bridge password?</b> Update it in the app settings too, or the devices become unavailable.</li>
 </ul></section>
+
+<section id="sms"><h2>SMS alerts and calls (SIM800L modem)</h2>
+<p>With a SIM800L module and a SIM card, the bridge texts you on an alarm, tamper, AC failure or low panel battery, and can ring you on an alarm. It works without WiFi or internet.</p>
+<div class="tw"><table>
+<tr><th>SIM800L</th><th>Connect to</th></tr>
+<tr><td>TXD</td><td>GPIO33 (RX), directly</td></tr>
+<tr><td>RXD</td><td>GPIO32 (TX) through 1 k&Omega;, plus 4.7 k&Omega; from RXD to GND (the modem's pins are 2.8 V)</td></tr>
+<tr><td>VCC</td><td>Its own <b>4.0 V</b> supply that can deliver <b>2 A</b>, with a 1000 &micro;F capacitor close to the module</td></tr>
+<tr><td>GND</td><td>Supply GND <b>and</b> the bridge's GND</td></tr>
+</table></div>
+<div class="warn"><b>Never power the modem from the ESP32's 3.3 V or 5 V pin</b>, or straight from the panel's 12 V. More than 4.4 V damages it; a weak supply makes it restart when it sends.</div>
+<p>The SIM800L only works on <b>2G</b>: check that your operator still offers it. Turn the SIM card's PIN off with a phone first. For alerts during a power cut, the bridge and the modem must run from the panel's battery-backed supply; check that it can deliver the current.</p>
+<p>Settings &rarr; <b>SMS</b>: turn the modem on, enter 1 to 4 numbers with country code, save, then press <b>Send test SMS</b>. Greek zone names are sent in Latin letters.</p>
+<div class="tw"><table>
+<tr><th>Text this</th><th>To</th></tr>
+<tr><td><code>STATUS</code></td><td>Get area states, power, battery and open zones</td></tr>
+<tr><td><code>ARM pin</code>, <code>STAY pin</code>, <code>SLEEP pin</code>, <code>DISARM pin</code></td><td>Arm or disarm all areas in use; add <code>1</code> or <code>2</code> for one area</td></tr>
+<tr><td><code>HELP</code></td><td>List the commands</td></tr>
+</table></div>
+<p>Only the listed numbers are answered. Arming and disarming by SMS is off until you turn it on and set a PIN. Sender numbers can be faked, so the PIN is the real protection: don't reuse a keypad code. Five wrong PINs lock SMS control for an hour, and texts delivered more than 10 minutes late are ignored.</p>
+<p>A duress alarm sends the SMS but doesn't ring, so a phone nearby doesn't give it away. The SMS still arrives on every listed phone.</p></section>
 
 <section id="babyware"><h2>BabyWare through the bridge</h2>
 <p>BabyWare can reach the panel through the bridge in two ways. <b>Easiest: the IP connection</b> - the bridge answers like an IP150 module:</p>
@@ -251,6 +274,7 @@ Your panel keeps protecting the house on its own. Don't rely on Homey, Home Assi
 <tr><td><code>bypass 5</code>, <code>pgm 2 on</code>, <code>beep</code></td><td>Panel actions</td></tr>
 <tr><td><code>panel connect|disconnect</code></td><td>Session control</td></tr>
 <tr><td><code>config</code> / <code>config reset</code></td><td>Show settings / reset them to factory defaults</td></tr>
+<tr><td><code>gsm</code>, <code>gsm test</code>, <code>gsm call</code></td><td>SMS modem status / test SMS / test call</td></tr>
 <tr><td><code>raw on|off</code></td><td>Show every frame exchanged with the panel (diagnostics)</td></tr>
 <tr><td><code>reboot</code></td><td>Restart</td></tr>
 </table></div></section>

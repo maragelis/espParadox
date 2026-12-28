@@ -213,3 +213,21 @@ Console: `zone 3 enabled Kitchen door`, `zone 7 disabled`, `reread`.
 - AC/DC/battery levels are shown as the raw 0-255 values the protocol reports.
 - `backup/original_flash_4MB.bin` is the board's firmware from before this project. To restore it:
   `python -m esptool --port COM3 write-flash 0 backup/original_flash_4MB.bin`
+
+## SMS alerts and calls (SIM800L)
+
+Optional SIM800L GSM modem on UART1 (T-Display and generic ESP32 boards), set up in *Settings → SMS*:
+
+- SMS to up to 4 numbers on alarm, tamper, AC failure and low panel battery; optionally on arm / disarm.
+- Rings the numbers on an alarm. Works without WiFi.
+- Text `STATUS` for the current state. `ARM pin`, `STAY pin`, `SLEEP pin` and `DISARM pin` are off by default.
+
+| SIM800L | Connect to |
+|---|---|
+| TXD | GPIO33 |
+| RXD | GPIO32 through 1 kΩ, plus 4.7 kΩ from RXD to GND |
+| VCC | Its own 4.0 V / 2 A supply with a 1000 µF capacitor. Never the ESP32's 3.3 V or 5 V pin. |
+| GND | Supply GND and ESP32 GND |
+
+It needs a 2G network and a SIM card with its PIN turned off. Details are in the bridge's manual (`/manual`).
+The modem driver has a PC test with a simulated modem: see `test/sim800/test_sim800.cpp`.

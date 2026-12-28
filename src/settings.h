@@ -41,6 +41,15 @@ struct Settings {
   // Apple HomeKit (mutually exclusive with MQTT)
   bool homekitEnabled;
   String homekitCode;      // 8-digit setup code, generated on first start
+  // SIM800L GSM modem
+  bool gsmEnabled;
+  uint8_t gsmRxPin, gsmTxPin;
+  String gsmNumbers;     // "+30..., +30..." (alerts go to these, commands come from these)
+  bool gsmCall;          // ring the numbers on alarm
+  bool gsmArmEvents;     // SMS on arm / disarm
+  bool gsmStatusCmd;     // answer STATUS
+  bool gsmControl;       // accept arm / disarm by SMS
+  String gsmPin;         // PIN for those commands
   // OTA
   bool otaNetwork;        // ArduinoOTA (PlatformIO network upload)
 };

@@ -14,6 +14,7 @@
 #include "config.h"
 #include "display.h"
 #include "events.h"
+#include "gsm.h"
 #include "homekit.h"
 #include "passthrough.h"
 #include "mqtt.h"
@@ -235,6 +236,7 @@ static void printHelp() {
       "  beep\n"
       "  time                    set panel clock from NTP\n"
       "  raw <on|off>            hex dump serial frames\n"
+      "  gsm [test|call]         SMS modem status / test SMS / test call to all numbers\n"
       "  config                  show saved settings (passwords hidden)\n"
       "  config reset            erase saved settings and reboot to config.h defaults\n"
       "  reboot");
@@ -334,6 +336,15 @@ static void handleCommand(String line) {
     Serial.println("connecting");
   } else if (c == "reread") {
     report(panel.rereadConfig());
+  } else if (c == "gsm") {
+    GsmInfo g = gsmInfo();
+    Serial.printf("modem: %s  queued %d  sent %lu  failed %lu%s\n", g.status.c_str(), g.queued, (unsigned long)g.sent,
+                  (unsigned long)g.failed, g.locked ? "  SMS control locked" : "");
+    if (a1[0]) {
+      String m;
+      gsmTest(String(a1) == "call", m);
+      Serial.println(m);
+    }
   } else if (c == "beep") report(panel.beep());
   else if (c == "time") {
     if (!netInfo().timeValid) {
@@ -419,8 +430,12 @@ void setup() {
     Serial.printf("[event] %02u:%02u %s (group %u sub %u area %u)\n", e.hour, e.minute, text, e.group,
                   e.sub, e.partition);
     mqttPublishEvent(e);
+    gsmEvent(e);
   };
   memStep("panel + zones");
+
+  gsmBegin(panel);  // before WiFi: SMS works without it
+  memStep("gsm");
 
   netBegin();
   memStep("wifi + mdns");
@@ -476,6 +491,7 @@ void loop() {
   passthroughLoop();
   webLoop();
   consoleLoop();
+  gsmLoop();
   if (passthroughMode()) {
     // BabyWare mode: panel driver, MQTT, HomeKit, network OTA and display pages stay
     // stopped until the bridge reboots.
