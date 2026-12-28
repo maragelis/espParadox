@@ -15,7 +15,7 @@ constexpr const char* kKeys[] = {"wifiSsid", "wifiPass", "apSsid",   "apPass",  
                                  "rxPin",    "txPin",    "pcPass",   "labels",   "ntp",
                                  "tz",       "display",  "mqttOn",   "mqttHost", "mqttPort", "mqttUser", "mqttPass",
                                  "mqttBase", "mqttCtl",  "haDisc",   "haPrefix", "otaNet",   "mqttRetZ", "mqttRetP", "staticIp", "ip",       "subnet",   "gateway",  "dns1",     "dns2",     "loginMeth", "userCode", "hkOn",     "hkCode",   "ptPort",   "ipPass",
-                                 "gsmOn", "gsmRx", "gsmTx", "gsmNums", "gsmCall", "gsmArm", "gsmStat", "gsmCtl", "gsmPin"};
+                                 "gsmOn", "gsmRx", "gsmTx", "gsmNums", "gsmCall", "gsmArm", "gsmStat", "gsmCtl", "gsmPin", "wifi2Ssid", "wifi2Pass"};
 // Usable on any ESP32 board. Excluded: 0/1/3 (boot button, USB serial),
 // 6-11 (flash), 12 (strapping: idle-high panel TX would break boot).
 constexpr uint8_t kOutputPins[] = {2, 13, 15, 17, 21, 22, 25, 26, 27, 32, 33};
@@ -50,6 +50,8 @@ void settingsLoad() {
   p.begin(kNs, true);  // read-only; keys that are missing return the default
   cfg.wifiSsid = p.getString("wifiSsid", WIFI_SSID);
   cfg.wifiPassword = p.getString("wifiPass", WIFI_PASSWORD);
+  cfg.wifi2Ssid = p.getString("wifi2Ssid", WIFI2_SSID);
+  cfg.wifi2Password = p.getString("wifi2Pass", WIFI2_PASSWORD);
   cfg.apSsid = p.getString("apSsid", AP_SSID);
   cfg.apPassword = p.getString("apPass", AP_PASSWORD);
   cfg.hostname = p.getString("hostname", HOSTNAME);
@@ -118,6 +120,8 @@ void settingsSave() {
   p.begin(kNs, false);
   p.putString("wifiSsid", cfg.wifiSsid);
   p.putString("wifiPass", cfg.wifiPassword);
+  p.putString("wifi2Ssid", cfg.wifi2Ssid);
+  p.putString("wifi2Pass", cfg.wifi2Password);
   p.putString("apSsid", cfg.apSsid);
   p.putString("apPass", cfg.apPassword);
   p.putString("hostname", cfg.hostname);
@@ -213,6 +217,13 @@ const char* settingsValidate(const Settings& n) {
   if (n.wifiSsid.length() > 32) return "WiFi name is longer than 32 characters";
   if (n.wifiPassword.length() && (n.wifiPassword.length() < 8 || n.wifiPassword.length() > 63))
     return "WiFi password must be 8-63 characters";
+  if (n.wifi2Ssid.length()) {
+    if (n.wifiSsid.isEmpty()) return "Second WiFi network: fill in the main network first";
+    if (n.wifi2Ssid == n.wifiSsid) return "The second WiFi network must have another name than the main one";
+    if (n.wifi2Ssid.length() > 32) return "Second WiFi name is longer than 32 characters";
+    if (n.wifi2Password.length() && (n.wifi2Password.length() < 8 || n.wifi2Password.length() > 63))
+      return "Second WiFi password must be 8-63 characters";
+  }
   if (n.apSsid.isEmpty() || n.apSsid.length() > 32) return "Access point name must be 1-32 characters";
   if (n.apPassword.length() < 8 || n.apPassword.length() > 63) return "Access point password must be 8-63 characters";
   if (!isHostname(n.hostname)) return "Hostname: letters, digits and '-' only (max 32)";
@@ -281,6 +292,8 @@ const char* settingsValidate(const Settings& n) {
 void settingsToJson(JsonObject o) {
   o["wifiSsid"] = cfg.wifiSsid;
   o["wifiPassword"] = cfg.wifiPassword;
+  o["wifi2Ssid"] = cfg.wifi2Ssid;
+  o["wifi2Password"] = cfg.wifi2Password;
   o["apSsid"] = cfg.apSsid;
   o["apPassword"] = cfg.apPassword;
   o["hostname"] = cfg.hostname;
@@ -340,6 +353,8 @@ void settingsFromJson(JsonObjectConst o, Settings& s) {
   };
   str("wifiSsid", s.wifiSsid);
   str("wifiPassword", s.wifiPassword);
+  str("wifi2Ssid", s.wifi2Ssid);
+  str("wifi2Password", s.wifi2Password);
   str("apSsid", s.apSsid);
   str("apPassword", s.apPassword);
   str("hostname", s.hostname);

@@ -159,6 +159,21 @@ Home app. HomeKit uses port 1201 (the web page stays on 80) and the HomeSpan lib
 (`min_spiffs.csv`, 2 × 1.9 MB), and a partition change can't be done over the air. Settings are
 kept, because their flash area doesn't move. OTA works again afterwards.
 
+## Second WiFi network (backup)
+
+**Settings → Network → Second WiFi network** is used when the main network can't be joined for
+15 seconds, at start-up or later. The bridge alternates between the two until one works, and
+opens its own `ParadoxBridge` access point after 45 seconds without either.
+
+On the second network it looks for the main one every 5 minutes and goes back when its signal is
+good (-75 dBm or better). If that fails, it waits longer each time, up to an hour. Not during BabyWare mode.
+
+- The second network always uses DHCP. A static IP only applies to the main network.
+- The network name (`paradox-84.local`) and MQTT topics keep the main network's number, so
+  nothing changes in Home Assistant.
+- MQTT, HomeKit and Homey only work if the second network can reach them, for example a second
+  access point on the same router. SMS alerts don't need WiFi.
+
 ## Static IP
 
 Go to **Settings → WiFi network → IP address**. **Automatic (DHCP)** is the default; **Static**

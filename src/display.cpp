@@ -88,7 +88,7 @@ void drawConnection(const paradox::Panel& p) {
 
   // --- WiFi
   if (n.staConnected) {
-    row(y, "WiFi", n.ssid + "  " + String(n.rssi) + "dBm", TFT_GREEN);
+    row(y, "WiFi", n.ssid + "  " + String(n.rssi) + "dBm", n.onSecond ? TFT_YELLOW : TFT_GREEN);
     y += 16;
     row(y, "IP", n.ip, TFT_CYAN);
     y += 16;

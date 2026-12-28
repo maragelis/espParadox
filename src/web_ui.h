@@ -71,7 +71,7 @@ function render(s){
   $('pt').textContent=p.connected?('BabyWare connected ('+p.client+')'):('BabyWare mode - waiting ('+Math.ceil(p.secondsLeft/60)+' min)');
   $('bwBanner').hidden=!p.enabled;}
  $('ram').className='pill '+(M.heapMin<25000?'bad':M.heapMin<50000?'warn':'ok');
- $('wifi').textContent=(s.wifi.connected?s.wifi.ssid+' '+s.wifi.ip+' ('+s.wifi.rssi+' dBm)':'')+(s.wifi.ap?'  AP '+s.wifi.apIp:'');
+ $('wifi').textContent=(s.wifi.connected?s.wifi.ssid+(s.wifi.second?' (second network) ':' ')+s.wifi.ip+' ('+s.wifi.rssi+' dBm)':'')+(s.wifi.ap?'  AP '+s.wifi.apIp:'');
  $('parts').replaceChildren(...s.partitions.filter(p=>p.inUse).map(p=>{
   const st=p.alarm?pill('ALARM','bad'):p.armed?pill(p.mode.toUpperCase(),'warn'):pill('DISARMED','ok');
   const fl=[];for(const [k,t] of [['ready','ready'],['entryDelay','entry delay'],['exitDelay','exit delay'],['alarmMemory','alarm memory'],['zoneBypassed','bypass active'],['bell','bell'],['stayD','StayD'],['forceArmed','force armed']])if(p[k])fl.push(pill(t,'info'));
@@ -176,10 +176,16 @@ button.primary{background:var(--info);border-color:var(--info);color:#fff}button
  <label>Hostname<span style="display:flex;align-items:center;gap:4px"><input name="hostname" maxlength="32" pattern="[A-Za-z0-9-]+" required><b class="netSfx"></b></span></label>
  <div class="hint">The last number of the IP address is added, so two bridges never clash: reach this one at <b id="netName">http://&lt;hostname&gt;-&lt;last IP number&gt;.local</b></div>
 </fieldset>
+<fieldset data-tab="network"><legend>Second WiFi network (backup)</legend>
+ <label>Network name (SSID)<input name="wifi2Ssid" maxlength="32" list="ssids" placeholder="empty = none"></label>
+ <label>Password<input name="wifi2Password" type="password" maxlength="63" autocomplete="new-password"></label>
+ <label>Open network (no password)<input name="wifi2PasswordClear" type="checkbox"></label>
+ <div class="hint">Used when the main network can't be joined for 15 s. The bridge goes back to the main network by itself (it looks every 5 minutes or more). The address on this network is always automatic (DHCP), also if the main one is static. Your phone and smart home must be able to reach this network too.</div>
+</fieldset>
 <fieldset data-tab="network"><legend>Fallback access point</legend>
  <label>AP name<input name="apSsid" maxlength="32" required></label>
  <label>AP password<input name="apPassword" type="password" minlength="8" maxlength="63" autocomplete="new-password"></label>
- <div class="hint">Starts when there's no WiFi network or it can't be joined for 30 s. Leave the password empty to keep it.</div>
+ <div class="hint">Starts when there's no WiFi network or none can be joined for 30 s (45 s with a second network). Leave the password empty to keep it.</div>
 </fieldset>
 <fieldset data-tab="security"><legend>Web login</legend>
  <label>User<input name="webUser" maxlength="32" required></label>
@@ -378,7 +384,7 @@ const show=(t,err)=>{msg.textContent=t;msg.className=err?'err':''};
 function opts(sel,list,cur){sel.replaceChildren(...list.map(p=>{const o=document.createElement('option');o.value=p;o.textContent='GPIO'+p;if(p==cur)o.selected=true;return o}))}
 async function load(){
  const c=await (await fetch('/api/config')).json();
- for(const k of ['wifiSsid','apSsid','hostname','webUser','ntpServer','tz'])f[k].value=c[k];
+ for(const k of ['wifiSsid','wifi2Ssid','apSsid','hostname','webUser','ntpServer','tz'])f[k].value=c[k];
  f.loginMethod.value=String(c.loginMethod);loginBoxes();
  f.userCode.placeholder=c.userCodeSet?'•••• (saved)':'';f.readLabels.checked=c.readLabels;
  f.ipMode.value=c.staticIp?'static':'dhcp';
@@ -404,6 +410,7 @@ async function load(){
  loadGsm();
  const keep='Leave empty to keep the current password';
  f.wifiPassword.placeholder=c.wifiPasswordSet?'•••••• (unchanged)':'none';
+ f.wifi2Password.placeholder=c.wifi2PasswordSet?'•••••• (unchanged)':'none';
  f.apPassword.placeholder=c.apPasswordSet?'•••••• (unchanged)':'';
  f.pcPassword.placeholder=c.pcPasswordSet?'•••• (unchanged)':'';
  document.getElementById('wifiPassHint').textContent=c.wifiPasswordSet?keep+'.':'';
@@ -442,8 +449,9 @@ setInterval(()=>{if(!document.getElementById('hkBox').hidden&&!document.getEleme
 function loginBoxes(){const uc=f.loginMethod.value==='1';document.getElementById('userCodeBox').hidden=!uc;document.getElementById('pcBox').hidden=uc}
 f.loginMethod.onchange=loginBoxes;
 f.ipMode.onchange=()=>{document.getElementById('staticBox').hidden=f.ipMode.value!=='static';
- if(f.ipMode.value==='static'&&!f.ip.value&&ipCur&&ipCur.connected)document.getElementById('ipCurrent').click()};
+ if(f.ipMode.value==='static'&&!f.ip.value&&ipCur&&ipCur.connected&&!ipCur.second)document.getElementById('ipCurrent').click()};
 document.getElementById('ipCurrent').onclick=()=>{if(!ipCur||!ipCur.connected){show('The bridge is not on your WiFi right now',true);return}
+ if(ipCur.second){show('The bridge is on the second network right now - its address there does not fit the main network',true);return}
  f.ip.value=ipCur.ip;f.subnet.value=ipCur.subnet;f.gateway.value=ipCur.gateway;f.dns1.value=ipCur.dns1;f.dns2.value=(ipCur.dns2&&ipCur.dns2!=='0.0.0.0')?ipCur.dns2:'';
  show('Filled in the current address - make sure your router won\'t give it to another device (reserve it, or pick one outside the DHCP range).')};
 f.displayEnabled.onchange=()=>{if(!pinCfg)return;const k=f.displayEnabled.checked?'display':'generic';

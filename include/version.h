@@ -60,4 +60,6 @@
 //          arm / disarm by SMS. (1.21.0 = ESP32-C5 build, branch esp32-c5)
 //   1.23.0 Panel link + SMS modem in their own higher-priority task; 2 KB panel serial buffer
 //   1.23.1 Settings: the SMS tab opens (it jumped back to Network)
-#define FW_VERSION "1.23.1"
+//   1.24.0 Second WiFi network: used when the main one fails, returns to the main one by itself.
+//          The bridge does the WiFi reconnects also with HomeKit on
+#define FW_VERSION "1.24.0"

@@ -132,7 +132,7 @@ Your panel keeps protecting the house on its own. Don't rely on Homey, Home Assi
 <p>Change anything on any tab, then press the single <b>Save</b> button (top right; it shows <b>Save &bull;</b> when something is unsaved). Bridge settings reboot the bridge; zone changes and the password don't.</p>
 <div class="tw"><table>
 <tr><th>Tab</th><th>Contents</th></tr>
-<tr><td>Network</td><td>WiFi, <b>IP address: DHCP or static</b> (Use current values fills it in), hostname, fallback access point</td></tr>
+<tr><td>Network</td><td>WiFi, <b>IP address: DHCP or static</b> (Use current values fills it in), hostname, <b>second WiFi network</b> (backup), fallback access point</td></tr>
 <tr><td>Panel</td><td>Login method, PC password [911] or user code, read configuration from panel</td></tr>
 <tr><td>Zones</td><td>Name, contact / motion, Auto / Always / Never per zone</td></tr>
 <tr><td>Smart home</td><td>Nothing / MQTT / Apple HomeKit and their settings</td></tr>
@@ -237,7 +237,8 @@ Your panel keeps protecting the house on its own. Don't rely on Homey, Home Assi
 <ul>
 <li>Look at the display - it shows the current IP address (or the access point).</li>
 <li>Try <code>http://paradox-&lt;last IP number&gt;.local</code> (e.g. <code>paradox-84.local</code>), or your router's list of devices.</li>
-<li>If it can't join your WiFi for 30 seconds it opens the <b>ParadoxBridge</b> access point; connect and open <code>http://192.168.4.1</code>.</li>
+<li>If you set a second WiFi network, the bridge may be on that one (display: network name in yellow), with another IP address. It goes back to the main network by itself.</li>
+<li>If it can't join your WiFi for 30 seconds (45 with a second network) it opens the <b>ParadoxBridge</b> access point; connect and open <code>http://192.168.4.1</code>.</li>
 <li>After a wrong static IP: reset the settings (above) or join the access point.</li>
 </ul></section>
 

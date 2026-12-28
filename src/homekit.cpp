@@ -286,8 +286,8 @@ void homekitBegin(paradox::Panel& p) {
   homeSpan.setPairCallback([](boolean isPaired) {
     Serial.printf("[homekit] %s\n", isPaired ? "paired" : "unpaired");
   });
-  // HomeSpan only starts HomeKit (mDNS + pairing server) when it has the credentials;
-  // while HomeKit is on it also does the WiFi reconnects (see netLoop()).
+  // HomeSpan only starts HomeKit (mDNS + pairing server) when it has credentials. It doesn't
+  // use them: the bridge does the WiFi joins, see homekitLoop().
   homeSpan.setWifiCredentials(cfg.wifiSsid.c_str(), cfg.wifiPassword.c_str());
   homeSpan.begin(Category::Bridges, "Paradox Alarm", netHostname().c_str(), "Paradox SP/MG Bridge");
   applyCode(false);
@@ -324,7 +324,9 @@ void homekitBegin(paradox::Panel& p) {
 }
 
 void homekitLoop() {
-  if (started) homeSpan.poll();
+  // Only while connected: without WiFi, HomeSpan would start joins of its own, and it knows
+  // one network only. The bridge (netLoop) picks the network and reconnects.
+  if (started && WiFi.status() == WL_CONNECTED) homeSpan.poll();
 }
 
 HomekitInfo homekitInfo() {

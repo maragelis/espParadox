@@ -94,6 +94,8 @@ void handleGetConfig() {
   JsonDocument d;
   d["wifiSsid"] = cfg.wifiSsid;
   d["wifiPasswordSet"] = cfg.wifiPassword.length() > 0;
+  d["wifi2Ssid"] = cfg.wifi2Ssid;
+  d["wifi2PasswordSet"] = cfg.wifi2Password.length() > 0;
   d["apSsid"] = cfg.apSsid;
   d["apPasswordSet"] = cfg.apPassword.length() > 0;
   d["hostname"] = cfg.hostname;
@@ -108,6 +110,7 @@ void handleGetConfig() {
     NetInfo ni = netInfo();  // what the bridge uses right now (for "Use current values")
     JsonObject cur = d["current"].to<JsonObject>();
     cur["connected"] = ni.staConnected;
+    cur["second"] = ni.onSecond;
     cur["ip"] = ni.ip;
     cur["subnet"] = ni.subnet;
     cur["gateway"] = ni.gateway;
@@ -205,6 +208,9 @@ void handleSetConfig() {
   n.wifiSsid = arg("wifiSsid");
   secret("wifiPassword", n.wifiPassword);
   if (server.arg("wifiPasswordClear") == "on") n.wifiPassword = "";
+  n.wifi2Ssid = arg("wifi2Ssid");
+  secret("wifi2Password", n.wifi2Password);
+  if (server.arg("wifi2PasswordClear") == "on" || n.wifi2Ssid.isEmpty()) n.wifi2Password = "";
   n.apSsid = arg("apSsid");
   secret("apPassword", n.apPassword);
   n.hostname = arg("hostname");
@@ -412,6 +418,10 @@ void handleZone() {
 void handleScan() {
   if (!auth()) return;
   int n = WiFi.scanNetworks();  // blocks ~2-3 s
+  if (n == WIFI_SCAN_RUNNING) {  // netLoop() is looking for the main network: scan after that
+    for (int i = 0; i < 80 && WiFi.scanComplete() == WIFI_SCAN_RUNNING; i++) delay(100);
+    n = WiFi.scanNetworks();
+  }
   JsonDocument d;
   JsonArray arr = d.to<JsonArray>();
   for (int i = 0; i < n; i++) {
@@ -537,6 +547,7 @@ void fillStatus(JsonDocument& d) {
   JsonObject wifi = d["wifi"].to<JsonObject>();
   wifi["connected"] = n.staConnected;
   wifi["ssid"] = n.ssid;
+  wifi["second"] = n.staConnected && n.onSecond;
   wifi["ip"] = n.ip;
   wifi["rssi"] = n.rssi;
   wifi["ap"] = n.apActive;

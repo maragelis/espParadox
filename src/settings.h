@@ -7,6 +7,7 @@
 struct Settings {
   // WiFi
   String wifiSsid, wifiPassword;
+  String wifi2Ssid, wifi2Password;  // second network (always DHCP), empty = none
   String apSsid, apPassword;
   String hostname;
   // IP address: DHCP or static

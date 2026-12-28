@@ -17,6 +17,8 @@
 // so the bridge stays reachable.
 #define WIFI_SSID      ""
 #define WIFI_PASSWORD  ""
+#define WIFI2_SSID     ""              // second network, used when the first one fails ("" = none)
+#define WIFI2_PASSWORD ""
 #define AP_SSID        "ParadoxBridge"
 #define AP_PASSWORD    "paradox123"      // at least 8 characters
 #define HOSTNAME       "paradox"         // -> http://paradox-<last IP number>.local (e.g. paradox-84.local)

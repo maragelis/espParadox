@@ -123,7 +123,10 @@ see `=== Paradox serial bridge v… ===`.
    reservation), or use *Settings → Network → Static IP*. Its name and MQTT topics include the
    IP number, so they then never change.
 
-If the bridge can't join your WiFi within 30 seconds, the `ParadoxBridge` network comes back so
+Have a second access point or router? Enter it under *Settings → Network → Second WiFi network*;
+the bridge uses it when the main one fails.
+
+If the bridge can't join your WiFi within 30 seconds (45 with a second network), the `ParadoxBridge` network comes back so
 you can fix the settings.
 
 ## 6. Connect the panel

@@ -26,6 +26,7 @@
 #include "version.h"
 #include "zones.h"
 #include "web.h"
+#include "wifipick.h"
 
 // The alarm task runs the panel link and the SMS modem at a higher priority than loop(), so a
 // slow web page, MQTT broker or HomeKit pairing can't delay an alarm text. Everything in
@@ -49,13 +50,15 @@ static void alarmTask(void*) {
 static void memStep(const char* step);  // boot memory log (below)
 
 // ---------------------------------------------------------------------------
-// WiFi: station mode if configured, with an access point fallback.
+// WiFi: station mode if configured (main + optional second network, see wifipick.h), with an
+// access point fallback.
 
 static bool apActive = false;
-static uint32_t lastStaOkMs = 0;
-static constexpr uint32_t kApFallbackMs = 30000;
+static WifiPicker picker;
+static constexpr int kReturnRssi = -75;  // go back to the main network from this signal up
 
 static bool staConfigured() { return cfg.wifiSsid.length() > 0; }
+static const String& targetSsid() { return picker.onSecond() ? cfg.wifi2Ssid : cfg.wifiSsid; }
 
 // Last IP number for the name suffix (0 = unknown yet -> no suffix).
 static uint8_t hostOctet = 0;  // remembered / current IP number
@@ -108,6 +111,8 @@ static void startMdns() {
 static void checkHostOctet() {
   uint8_t octet = WiFi.localIP()[3];
   if (octet == hostOctet) return;
+  // Second network: keep the main network's name, or the MQTT topics would change with it.
+  if (picker.onSecond() && hostOctet) return;
   Preferences p;
   p.begin("net", false);
   p.putUChar("octet", octet);
@@ -124,9 +129,14 @@ static void checkHostOctet() {
   Serial.printf("[wifi] network name now %s.local\n", hostName.c_str());
 }
 
-// Static IP (Settings -> WiFi): must be set before WiFi.begin(). DHCP otherwise.
+// Static IP (Settings -> WiFi): must be set before WiFi.begin(). DHCP otherwise, and always
+// on the second network.
 static void applyStaticIp() {
   if (!cfg.staticIp) return;
+  if (picker.onSecond()) {
+    WiFi.config(IPAddress(0, 0, 0, 0), IPAddress(0, 0, 0, 0), IPAddress(0, 0, 0, 0));  // back to DHCP
+    return;
+  }
   IPAddress ip, mask, gw, d1, d2;
   if (!ip.fromString(cfg.ip) || !mask.fromString(cfg.subnet) || !gw.fromString(cfg.gateway)) {
     Serial.println("[wifi] static IP settings invalid - using DHCP");
@@ -138,6 +148,12 @@ static void applyStaticIp() {
     Serial.printf("[wifi] static IP %s, gateway %s, mask %s\n", cfg.ip.c_str(), cfg.gateway.c_str(), cfg.subnet.c_str());
   else
     Serial.println("[wifi] could not set the static IP - using DHCP");
+}
+
+static void joinWifi() {
+  Serial.printf("[wifi] joining '%s'%s\n", targetSsid().c_str(), picker.onSecond() ? " (second network)" : "");
+  applyStaticIp();
+  WiFi.begin(targetSsid().c_str(), (picker.onSecond() ? cfg.wifi2Password : cfg.wifiPassword).c_str());
 }
 
 static void startAp() {
@@ -168,14 +184,12 @@ void netBegin() {
         ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
     WiFi.mode(WIFI_STA);
     WiFi.setSleep(false);  // more reliable joins / lower latency
-    applyStaticIp();
     WiFi.setAutoReconnect(true);
-    WiFi.begin(cfg.wifiSsid.c_str(), cfg.wifiPassword.c_str());
-    Serial.printf("[wifi] joining '%s'\n", cfg.wifiSsid.c_str());
+    picker.begin(millis(), cfg.wifi2Ssid.length() > 0);
+    joinWifi();
   } else {
     startAp();
   }
-  lastStaOkMs = millis();
   configTzTime(cfg.tz.c_str(), cfg.ntpServer.c_str());
   startMdns();
 }
@@ -183,11 +197,13 @@ void netBegin() {
 void netLoop() {
   if (!staConfigured()) return;
   static bool wasConnected = false;
+  static bool scanning = false;
   bool connected = WiFi.status() == WL_CONNECTED;
+  // Just after a switch the old link can still be reported: check the name first.
+  if (connected && !wasConnected && WiFi.SSID() != targetSsid()) connected = false;
   if (connected) {
-    lastStaOkMs = millis();
     if (!wasConnected) {
-      Serial.printf("[wifi] connected, IP %s\n", WiFi.localIP().toString().c_str());
+      Serial.printf("[wifi] connected to '%s', IP %s\n", targetSsid().c_str(), WiFi.localIP().toString().c_str());
       checkHostOctet();
       if (millis() < 60000) memStep("wifi connected");
     }
@@ -196,23 +212,45 @@ void netLoop() {
       WiFi.mode(WIFI_STA);
       apActive = false;
     }
-  } else {
-    // Auto-reconnect doesn't retry after a failed first join, so retry ourselves -
-    // unless HomeKit is on: HomeSpan then does the reconnects (two would collide).
-    static uint32_t lastBeginMs = 0;
-    if (!cfg.homekitEnabled && millis() - lastBeginMs > 15000 && millis() - lastStaOkMs > 15000) {
-      lastBeginMs = millis();
-      Serial.printf("[wifi] retrying '%s'\n", cfg.wifiSsid.c_str());
-      WiFi.disconnect(false, false);
-      applyStaticIp();
-      WiFi.begin(cfg.wifiSsid.c_str(), cfg.wifiPassword.c_str());
-    }
-    if (!apActive && millis() - lastStaOkMs > kApFallbackMs) {
-      Serial.println("[wifi] can't join network, starting access point (still retrying)");
-      startAp();
-    }
   }
   wasConnected = connected;
+
+  auto rejoin = [] {
+    WiFi.disconnect(false, false);
+    joinWifi();
+    wasConnected = false;
+  };
+  if (scanning) {  // looking for the main network, in the background
+    int n = WiFi.scanComplete();
+    if (n != WIFI_SCAN_RUNNING) {
+      scanning = false;
+      bool usable = false;
+      for (int i = 0; i < n; i++)
+        if (WiFi.SSID(i) == cfg.wifiSsid && WiFi.RSSI(i) >= kReturnRssi) usable = true;
+      WiFi.scanDelete();
+      if (connected && !passthroughMode() && picker.scanResult(millis(), usable)) {
+        Serial.println("[wifi] the main network is back");
+        rejoin();
+        return;
+      }
+    }
+  }
+  // Auto-reconnect doesn't retry after a failed first join, so the picker does.
+  switch (picker.tick(millis(), connected, apActive)) {
+    case WifiPicker::Join:
+      rejoin();
+      break;
+    case WifiPicker::OpenAp:
+      Serial.println("[wifi] can't join a network, starting access point (still retrying)");
+      startAp();
+      break;
+    case WifiPicker::Scan:
+      if (!passthroughMode())  // don't disturb a BabyWare session
+        scanning = WiFi.scanNetworks(true, false, false, 200, 0, cfg.wifiSsid.c_str()) == WIFI_SCAN_RUNNING;
+      break;
+    case WifiPicker::None:
+      break;
+  }
 }
 
 NetInfo netInfo() {
@@ -229,7 +267,8 @@ NetInfo netInfo() {
   n.dns2 = n.staConnected ? WiFi.dnsIP(1).toString() : String();
   n.apSsid = cfg.apSsid;
   n.apPassword = cfg.apPassword.length() >= 8 ? cfg.apPassword : String("(open)");
-  n.wantedSsid = cfg.wifiSsid;
+  n.wantedSsid = targetSsid();
+  n.onSecond = picker.onSecond();
   n.apIp = apActive ? WiFi.softAPIP().toString() : String();
   n.timeValid = time(nullptr) > 1700000000;
   return n;
@@ -383,10 +422,10 @@ static void handleCommand(String line) {
     ESP.restart();
   } else if (c == "config") {
     Serial.printf(
-        "wifi ssid '%s'  ap ssid '%s'  hostname '%s'  web user '%s'\n"
+        "wifi ssid '%s'  second '%s'  ap ssid '%s'  hostname '%s'  web user '%s'\n"
         "uart rx %u tx %u  login %s  labels %d\n"
         "ntp '%s'  tz '%s'  display %d\n",
-        cfg.wifiSsid.c_str(), cfg.apSsid.c_str(), cfg.hostname.c_str(), cfg.webUser.c_str(),
+        cfg.wifiSsid.c_str(), cfg.wifi2Ssid.c_str(), cfg.apSsid.c_str(), cfg.hostname.c_str(), cfg.webUser.c_str(),
         cfg.rxPin, cfg.txPin, cfg.loginMethod == 1 ? "user code" : "PC password", cfg.readLabels, cfg.ntpServer.c_str(),
         cfg.tz.c_str(), cfg.displayEnabled);
   } else if (c == "reboot") {
