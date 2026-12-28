@@ -488,7 +488,7 @@ document.getElementById('haPub').onclick=async()=>{
  try{const r=await fetch('/api/mqtt/republish',{method:'POST'});const j=await r.json();show(j.message,!j.ok)}catch(e){show('Request failed',true)}};
 fetch('/api/status').then(r=>r.json()).then(s=>{document.getElementById('pwDefault').hidden=!s.defaultPassword}).catch(()=>{});
 // ---- tabs ----
-const TABS=['network','panel','zones','mqtt','security','system'];
+const TABS=['network','panel','zones','mqtt','sms','security','system'];
 function showTab(name){
  if(name==='pwBox')name='security';
  if(!TABS.includes(name))name='network';
