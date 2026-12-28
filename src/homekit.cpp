@@ -185,17 +185,60 @@ void applyCode(bool force) {
   p.end();
 }
 
+#if CONFIG_FREERTOS_UNICORE
+// Pairing keeps the only core busy for seconds: close the panel session when a Home app
+// starts pairing and log in again 5 s after it ended (or after 60 s if it was abandoned).
+void pairingPauseLoop() {
+  static pairState last = pairState_M1;
+  static bool paused = false;
+  static uint32_t startedMs = 0, endedMs = 0;
+  pairState now = HAPClient::pairStatus;
+  uint32_t ms = millis();
+  if (now == pairState_M3 && last != pairState_M3) {  // first pairing step was answered
+    if (!paused && !panel->stopped()) {
+      Serial.println("[homekit] pairing started - panel link paused");
+      panel->disconnect("Paused while HomeKit pairs");
+      paused = true;
+    }
+    startedMs = ms;
+    endedMs = 0;
+  }
+  last = now;
+  if (!paused) return;
+  if (!panel->stopped()) {  // reconnected by hand meanwhile
+    paused = false;
+    return;
+  }
+  bool ended = now == pairState_M1 || controllerCount() > 0;
+  if (ended && !endedMs) endedMs = ms | 1;
+  if ((endedMs && ms - endedMs > 5000) || ms - startedMs > 60000) {
+    paused = false;
+    Serial.println("[homekit] pairing ended - reconnecting the panel");
+    panel->connect();
+  }
+}
+#endif
+
 // ---- cleanup when HomeKit is off --------------------------------------------------------
 
 // True if NVS namespace `ns` holds any key other than `keep`.
 bool nvsHasData(const char* ns, const char* keep) {
   bool found = false;
+#if ESP_IDF_VERSION_MAJOR >= 5
+  nvs_iterator_t it = nullptr;
+  nvs_entry_find(NVS_DEFAULT_PART_NAME, ns, NVS_TYPE_ANY, &it);
+#else
   nvs_iterator_t it = nvs_entry_find(NVS_DEFAULT_PART_NAME, ns, NVS_TYPE_ANY);
+#endif
   while (it) {
     nvs_entry_info_t info;
     nvs_entry_info(it, &info);
     if (!keep || strcmp(info.key, keep) != 0) found = true;
+#if ESP_IDF_VERSION_MAJOR >= 5
+    nvs_entry_next(&it);  // sets it to null at the end
+#else
     it = nvs_entry_next(it);
+#endif
   }
   nvs_release_iterator(it);
   return found;
@@ -289,6 +332,11 @@ void homekitBegin(paradox::Panel& p) {
   // HomeSpan only starts HomeKit (mDNS + pairing server) when it has the credentials;
   // while HomeKit is on it also does the WiFi reconnects (see netLoop()).
   homeSpan.setWifiCredentials(cfg.wifiSsid.c_str(), cfg.wifiPassword.c_str());
+#if ESP_IDF_VERSION_MAJOR >= 5  // HomeSpan 2.x: don't drop the connection netBegin() already made
+  homeSpan.setWifiBegin([](const char* ssid, const char* password) {
+    if (WiFi.status() != WL_CONNECTED) WiFi.begin(ssid, password);
+  });
+#endif
   homeSpan.begin(Category::Bridges, "Paradox Alarm", netHostname().c_str(), "Paradox SP/MG Bridge");
   applyCode(false);
 
@@ -324,7 +372,11 @@ void homekitBegin(paradox::Panel& p) {
 }
 
 void homekitLoop() {
-  if (started) homeSpan.poll();
+  if (!started) return;
+  homeSpan.poll();
+#if CONFIG_FREERTOS_UNICORE
+  pairingPauseLoop();
+#endif
 }
 
 HomekitInfo homekitInfo() {

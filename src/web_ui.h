@@ -241,7 +241,7 @@ button.primary{background:var(--info);border-color:var(--info);color:#fff}button
  <label>Allow PlatformIO OTA<input name="otaNetwork" type="checkbox"></label>
  <div class="hint">ArduinoOTA on port 3232, password = web password. Uploads from the Firmware section below always work.</div>
 </fieldset>
-<fieldset data-tab="system"><legend>Board</legend>
+<fieldset data-tab="system" id="boardBox"><legend>Board</legend>
  <label>TTGO T-Display screen<input name="displayEnabled" type="checkbox"></label>
  <div class="hint">Untick for other ESP32 boards: the screen is never initialised and its pins (4, 5, 14, 16, 18, 19, 23, 34, 35) become free for the panel UART.</div>
 </fieldset>
@@ -366,7 +366,7 @@ async function load(){
  document.getElementById("mqttTopic").textContent=c.mqttTopic||c.mqttBase;
  ipCur=c.current;document.getElementById('ipNow').textContent=c.current.connected?('Now: '+c.current.ip+' / '+c.current.subnet+', gateway '+c.current.gateway+', DNS '+c.current.dns1):'';
  document.getElementById('staticBox').hidden=!c.staticIp;
- f.displayEnabled.checked=c.displayEnabled;pinCfg=c.pins;
+ f.displayEnabled.checked=c.displayEnabled;if(!c.hasDisplay)document.getElementById('boardBox').style.display='none';pinCfg=c.pins;
  f.passthroughPort.value=c.passthroughPort;
  f.ip150Password.placeholder=c.ip150PasswordSet?'•••••• (unchanged)':'';
  f.integration.value=c.integration;integrationBoxes();loadHomekit();

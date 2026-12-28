@@ -170,7 +170,7 @@ class Panel {
 
   // --- Session control. disconnect() closes the session (0x70) and stops
   // retrying until connect() is called. Not persisted: a reboot reconnects.
-  void disconnect();
+  void disconnect(const char* why = "Disconnected by user");
   void connect();
   bool stopped() const { return stopped_; }
   // BabyWare pass-through: close the session and leave the serial port alone until

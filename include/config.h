@@ -1,4 +1,5 @@
 #pragma once
+#include <sdkconfig.h>  // CONFIG_IDF_TARGET_... (chip selection below)
 // ============================================================================
 //  Factory defaults - used only on a new board or after "Reset to defaults".
 //  On first boot every value is stored in flash; from then on the saved values
@@ -36,8 +37,13 @@
 // ---- Paradox panel serial port ---------------------------------------------
 // The panel's serial connector is 5 V TTL. The ESP32 is NOT 5 V tolerant:
 // put a voltage divider (e.g. 1k from panel TX, 2k to GND) on the RX line.
+#if CONFIG_IDF_TARGET_ESP32C5
+#define PARADOX_RX_PIN  4      // ESP32-C5 RX <- panel TX (11/12 = USB-UART, 13/14 = USB)
+#define PARADOX_TX_PIN  5      // ESP32-C5 TX -> panel RX
+#else
 #define PARADOX_RX_PIN  27     // ESP32 RX  <- panel TX
 #define PARADOX_TX_PIN  26     // ESP32 TX  -> panel RX
+#endif
 #define PARADOX_BAUD    9600   // fixed by the protocol (9600 8N1)
 
 // PC password, panel section [911] (factory default 0000). Used to log in
@@ -94,14 +100,25 @@
 #define DISPLAY_ENABLED   0
 #endif
 
+// 0 = this build has no display code at all (ESP32-C5)
+#if CONFIG_IDF_TARGET_ESP32C5
+#define HAS_DISPLAY       0
+#else
+#define HAS_DISPLAY       1
+#endif
+
 // T-Display buttons (only used when the display is enabled)
 #define BUTTON_PAGE       35   // next display page
 #define BUTTON_BACKLIGHT  0    // backlight on/off
 
 // Factory reset: press this button within RESET_WINDOW_MS after power-on / restart and
 // hold it for RESET_HOLD_MS. Pressing it later does nothing. GPIO0 is the BOOT button
-// found on practically every ESP32 board (it can't be held while power is applied:
+// found on practically every ESP32 board, GPIO28 on the ESP32-C5 (it can't be held while power is applied:
 // the ESP32 would start in flashing mode).
+#if CONFIG_IDF_TARGET_ESP32C5
+#define BUTTON_RESET      28
+#else
 #define BUTTON_RESET      0
+#endif
 #define RESET_WINDOW_MS   5000
 #define RESET_HOLD_MS     10000

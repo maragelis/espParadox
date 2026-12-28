@@ -213,3 +213,18 @@ Console: `zone 3 enabled Kitchen door`, `zone 7 disabled`, `reread`.
 - AC/DC/battery levels are shown as the raw 0-255 values the protocol reports.
 - `backup/original_flash_4MB.bin` is the board's firmware from before this project. To restore it:
   `python -m esptool --port COM3 write-flash 0 backup/original_flash_4MB.bin`
+
+## ESP32-C5 build (experimental)
+
+For the Waveshare ESP32-C5-WIFI6-KIT (16 or 32 MB flash). It compiles, but has not been tested on a board yet.
+
+- Panel pins: RX = GPIO4, TX = GPIO5 (changeable in Settings). 3.3 V only: keep the voltage divider on RX.
+- Connect the USB-C port marked "UART" for uploading and the console (115200 baud).
+- Run from PowerShell or cmd, not Git Bash:
+
+```
+python -m platformio run -c platformio-c5.ini -t upload --upload-port COMx
+```
+
+The build has its own configuration file and PlatformIO folder (`~/.platformio-c5`), so it does not affect the ESP32 builds.
+The panel link is paused while HomeKit pairs, and reconnects by itself afterwards.

@@ -56,4 +56,6 @@
 //   1.20.3 /api/status streamed in 1 KB pieces (was one 18 KB String: ~40 KB RAM peak per request)
 //   1.20.4 Display frame buffer 8-bit (32 KB instead of 65 KB RAM)
 //   1.20.5 Manual: fixed garbled bridge address lines
-#define FW_VERSION "1.20.5"
+//   1.21.0 ESP32-C5 build (Waveshare ESP32-C5-WIFI6-KIT, HomeSpan 2.x, no display);
+//          single-core chips: panel link paused while HomeKit pairs
+#define FW_VERSION "1.21.0"

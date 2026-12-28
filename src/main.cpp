@@ -26,6 +26,14 @@
 #include "web.h"
 
 static paradox::Panel panel;
+
+// UART for the panel: UART2 on the ESP32. The ESP32-C5 has two full UARTs: 0 (console) and 1;
+// its Serial2 is the low-power UART (16-byte FIFO). UART1 is used, also on the "LP_UART" pins 4/5.
+#if CONFIG_IDF_TARGET_ESP32C5
+static HardwareSerial& panelSerial = Serial1;
+#else
+static HardwareSerial& panelSerial = Serial2;
+#endif
 static void memStep(const char* step);  // boot memory log (below)
 
 // ---------------------------------------------------------------------------
@@ -147,6 +155,9 @@ void netBegin() {
         },
         ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
     WiFi.mode(WIFI_STA);
+#if ESP_IDF_VERSION_MAJOR >= 5
+    WiFi.STA.setHostname(hostName.c_str());  // HomeSpan 2.x starts WiFi before setup()
+#endif
     WiFi.setSleep(false);  // more reliable joins / lower latency
     applyStaticIp();
     WiFi.setAutoReconnect(true);
@@ -405,13 +416,16 @@ void setup() {
   memStep("start");
   settingsLoad();
   pinMode(BUTTON_RESET, INPUT_PULLUP);
-  Serial.printf("Board: %s\n", cfg.displayEnabled ? "TTGO T-Display (display on)" : "generic ESP32 (display off)");
+  Serial.printf("Board: %s\n", cfg.displayEnabled ? "TTGO T-Display (display on)" : CONFIG_IDF_TARGET " (no display)");
 
   displayBegin();  // does nothing when the display is disabled
   memStep("display");
 
-  Serial2.begin(PARADOX_BAUD, SERIAL_8N1, cfg.rxPin, cfg.txPin);
-  panel.begin(Serial2);
+#if CONFIG_FREERTOS_UNICORE
+  panelSerial.setRxBufferSize(1024);  // ~1 s at 9600 baud: WiFi / HomeKit share the only core
+#endif
+  panelSerial.begin(PARADOX_BAUD, SERIAL_8N1, cfg.rxPin, cfg.txPin);
+  panel.begin(panelSerial);
   zonesBegin(panel);  // local zone settings + cached panel configuration
   panel.onEvent = [](const paradox::Event& e) {
     char text[96];
@@ -430,7 +444,7 @@ void setup() {
   memStep("mqtt");
   homekitBegin(panel);  // only if chosen in Settings -> Smart home
   memStep("homekit");
-  passthroughBegin(panel, Serial2);  // BabyWare pass-through (off until switched on)
+  passthroughBegin(panel, panelSerial);  // BabyWare pass-through (off until switched on)
   otaBegin();
   memStep("babyware + ota");
   Serial.println("Type 'help' for console commands.");

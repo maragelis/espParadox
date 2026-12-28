@@ -305,11 +305,11 @@ void Panel::dropLink(const char* why, uint32_t retryMs) {
   Serial.printf("[paradox] link down: %s\n", why);
 }
 
-void Panel::disconnect() {
+void Panel::disconnect(const char* why) {
   if (stopped_) return;
   if (state_ != LinkState::Disconnected) sendClose();  // fire and forget
   stopped_ = true;
-  dropLink("Disconnected by user", 0);
+  dropLink(why, 0);
 }
 
 // 0x70 close connection (also used to end a stale session the panel still holds).

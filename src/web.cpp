@@ -2,6 +2,7 @@
 
 #include <ArduinoJson.h>
 #include <WebServer.h>
+#include <WiFi.h>
 #include <esp_ota_ops.h>
 #include <nvs.h>
 #include <time.h>
@@ -121,6 +122,7 @@ void handleGetConfig() {
   d["readLabels"] = cfg.readLabels;
   d["ntpServer"] = cfg.ntpServer;
   d["tz"] = cfg.tz;
+  d["hasDisplay"] = (bool)HAS_DISPLAY;
   d["displayEnabled"] = cfg.displayEnabled;
   d["mqttEnabled"] = cfg.mqttEnabled;
   d["integration"] = cfg.homekitEnabled ? "homekit" : cfg.mqttEnabled ? "mqtt" : "none";
@@ -210,7 +212,7 @@ void handleSetConfig() {
   n.readLabels = server.arg("readLabels") == "on";
   n.ntpServer = arg("ntpServer");
   n.tz = arg("tz");
-  n.displayEnabled = server.arg("displayEnabled") == "on";
+  n.displayEnabled = HAS_DISPLAY && server.arg("displayEnabled") == "on";
   String integ = arg("integration");  // none | mqtt | homekit - only one at a time
   n.mqttEnabled = integ == "mqtt";
   n.homekitEnabled = integ == "homekit";
