@@ -1,4 +1,5 @@
 #include "ota.h"
+#include "statusled.h"
 
 #include <ArduinoOTA.h>
 #include <ESPmDNS.h>
@@ -18,6 +19,7 @@ void otaProgress(const char* source, unsigned done, unsigned total) {
   lastPct = pct;
   if (pct % 10 == 0) Serial.printf("[ota] %s %d%%\n", source, pct);
   displayProgress("Firmware update", pct);
+  statusLedUpdating();
 }
 
 void otaBegin() {

@@ -25,6 +25,10 @@ struct Settings {
   String ntpServer, tz;
   // Board
   bool displayEnabled;  // TTGO T-Display screen + buttons; off for other ESP32 boards
+  // RGB status LED (ESP32-S3 boards)
+  uint8_t ledMode;        // 0 = off, 1 = without the armed state, 2 = everything
+  uint8_t ledPin;         // 48 or 38
+  uint8_t ledBrightness;  // 0 = low, 1 = medium, 2 = high
   // MQTT
   bool mqttEnabled;
   String mqttHost;

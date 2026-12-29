@@ -41,3 +41,4 @@ void netSetupJoin(const String& ssid, const String& password);
 void netBegin();
 void netLoop();
 NetInfo netInfo();
+bool netApActive();  // the bridge's own access point is open

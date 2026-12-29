@@ -267,3 +267,17 @@ python -m platformio run -e esp32-s3 -t upload --upload-port COMx
 ```
 
 A settings backup from another board can be restored here; the pins of this board are kept.
+
+The RGB LED on the board shows the status (*Settings → System → Status LED*: what it shows, brightness, pin):
+
+| LED | Meaning |
+|---|---|
+| Green | Disarmed, all zones closed; blinking: a zone is open |
+| Red | Armed; blinking fast: alarm |
+| Orange, fast | Entry or exit delay |
+| Yellow, slow | No connection to the panel |
+| Blue | Joining WiFi; blinking: the `ParadoxBridge` access point is open |
+| Purple | BabyWare mode or firmware update |
+| White, fast | Reset button held |
+
+Silent alarms are never shown.

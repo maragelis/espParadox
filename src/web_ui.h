@@ -248,6 +248,21 @@ button.primary{background:var(--info);border-color:var(--info);color:#fff}button
  <label>Allow PlatformIO OTA<input name="otaNetwork" type="checkbox"></label>
  <div class="hint">ArduinoOTA on port 3232, password = web password. Uploads from the Firmware section below always work.</div>
 </fieldset>
+<fieldset data-tab="system" id="ledBox"><legend>Status LED</legend>
+ <label>Show<select name="ledMode"><option value="2">Everything</option><option value="1">Everything except armed / entry / exit</option><option value="0">Nothing (LED off)</option></select></label>
+ <label>Brightness<select name="ledBrightness"><option value="0">Low</option><option value="1">Medium</option><option value="2">High</option></select></label>
+ <label>LED pin<select name="ledPin"><option value="48">GPIO48 (most boards)</option><option value="38">GPIO38 (DevKitC-1 v1.1)</option></select></label>
+ <div class="hint">The LED shows red, green and blue after a restart. If it stays dark, try the other pin; on some boards the "RGB" solder pads must be bridged.
+ <table class="cmp" style="margin-top:8px"><tbody>
+ <tr><td>Green</td><td>Disarmed, all zones closed (blinking: a zone is open)</td></tr>
+ <tr><td>Red</td><td>Armed (blinking fast: alarm)</td></tr>
+ <tr><td>Orange, fast</td><td>Entry or exit delay</td></tr>
+ <tr><td>Yellow, slow</td><td>No connection to the panel</td></tr>
+ <tr><td>Blue</td><td>Joining WiFi (blinking: ParadoxBridge access point is open)</td></tr>
+ <tr><td>Purple</td><td>BabyWare mode or firmware update</td></tr>
+ <tr><td>White, fast</td><td>Reset button held</td></tr></tbody></table>
+ Silent alarms are never shown. Choose "except armed" if strangers can see the LED.</div>
+</fieldset>
 <fieldset data-tab="system" id="boardBox"><legend>Board</legend>
  <label>TTGO T-Display screen<input name="displayEnabled" type="checkbox"></label>
  <div class="hint">Untick for other ESP32 boards: the screen is never initialised and its pins (4, 5, 14, 16, 18, 19, 23, 34, 35) become free for the panel UART.</div>
@@ -396,7 +411,9 @@ async function load(){
  document.getElementById("mqttTopic").textContent=c.mqttTopic||c.mqttBase;
  ipCur=c.current;document.getElementById('ipNow').textContent=c.current.connected?('Now: '+c.current.ip+' / '+c.current.subnet+', gateway '+c.current.gateway+', DNS '+c.current.dns1):'';
  document.getElementById('staticBox').hidden=!c.staticIp;
- f.displayEnabled.checked=c.displayEnabled;if(!c.hasDisplay)document.getElementById('boardBox').style.display='none';pinCfg=c.pins;
+ f.displayEnabled.checked=c.displayEnabled;if(!c.hasLed)document.getElementById('ledBox').style.display='none';
+ for(const k of ['ledMode','ledBrightness','ledPin'])f[k].value=String(c[k]);
+ if(!c.hasDisplay)document.getElementById('boardBox').style.display='none';pinCfg=c.pins;
  f.passthroughPort.value=c.passthroughPort;
  f.ip150Password.placeholder=c.ip150PasswordSet?'•••••• (unchanged)':'';
  f.integration.value=c.integration;integrationBoxes();loadHomekit();

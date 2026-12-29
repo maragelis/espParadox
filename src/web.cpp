@@ -128,6 +128,10 @@ void handleGetConfig() {
   d["readLabels"] = cfg.readLabels;
   d["ntpServer"] = cfg.ntpServer;
   d["tz"] = cfg.tz;
+  d["hasLed"] = (bool)HAS_RGB_LED;
+  d["ledMode"] = cfg.ledMode;
+  d["ledPin"] = cfg.ledPin;
+  d["ledBrightness"] = cfg.ledBrightness;
   d["hasDisplay"] = (bool)HAS_DISPLAY;
   d["displayEnabled"] = cfg.displayEnabled;
   d["mqttEnabled"] = cfg.mqttEnabled;
@@ -268,6 +272,13 @@ void handleSetConfig() {
     long p;
     if (parseNum(arg("gsmRxPin"), 0, 48, p)) n.gsmRxPin = p;
     if (parseNum(arg("gsmTxPin"), 0, 48, p)) n.gsmTxPin = p;
+  }
+
+  {
+    long v;
+    if (parseNum(arg("ledMode"), 0, 2, v)) n.ledMode = v;
+    if (parseNum(arg("ledPin"), 0, 48, v)) n.ledPin = v;
+    if (parseNum(arg("ledBrightness"), 0, 2, v)) n.ledBrightness = v;
   }
 
   long rx, tx, mport;

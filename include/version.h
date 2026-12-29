@@ -68,4 +68,5 @@
 //          (captive portal, no login until the bridge has joined a network)
 //   1.27.0 Set-up page tries the network before saving it (no reboot) and shows the bridge's new
 //          address; also reachable as http://paradox.local (first bridge on the network)
-#define FW_VERSION "1.27.0"
+//   1.28.0 ESP32-S3: RGB status LED (Settings -> System: off / without armed state / everything)
+#define FW_VERSION "1.28.0"

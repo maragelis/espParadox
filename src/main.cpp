@@ -26,6 +26,7 @@
 #include "paradox.h"
 #include "settings.h"
 #include "shortname.h"
+#include "statusled.h"
 #include "version.h"
 #include "zones.h"
 #include "web.h"
@@ -368,6 +369,8 @@ void netLoop() {
   }
 }
 
+bool netApActive() { return apActive; }
+
 NetInfo netInfo() {
   NetInfo n;
   n.staConfigured = staConfigured();
@@ -631,6 +634,7 @@ void setup() {
   passthroughBegin(panel, Serial2);  // BabyWare pass-through (off until switched on)
   otaBegin();
   memStep("babyware + ota");
+  statusLedBegin();
   Serial.println("Type 'help' for console commands.");
 }
 
@@ -647,6 +651,7 @@ static void resetButtonLoop() {
       Serial.println("[settings] reset button held at start-up - keep holding 10 s to erase settings");
     }
     uint32_t held = millis() - downSince;
+    statusLedResetHeld(true);
     if (held / 1000 != lastShown) {
       lastShown = held / 1000;
       char msg[40];
@@ -662,6 +667,7 @@ static void resetButtonLoop() {
     }
   } else if (downSince) {
     downSince = 0;
+    statusLedResetHeld(false);
     lastShown = 0;
     Serial.println("[settings] reset cancelled (button released)");
     displayMessage("Reset cancelled");
@@ -676,6 +682,7 @@ void loop() {
   passthroughLoop();
   webLoop();
   consoleLoop();
+  statusLedLoop(panel);
   if (passthroughMode()) {
     // BabyWare mode: panel driver, MQTT, HomeKit, network OTA and display pages stay
     // stopped until the bridge reboots.

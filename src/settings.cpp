@@ -15,7 +15,7 @@ constexpr const char* kKeys[] = {"wifiSsid", "wifiPass", "apSsid",   "apPass",  
                                  "rxPin",    "txPin",    "pcPass",   "labels",   "ntp",
                                  "tz",       "display",  "mqttOn",   "mqttHost", "mqttPort", "mqttUser", "mqttPass",
                                  "mqttBase", "mqttCtl",  "haDisc",   "haPrefix", "otaNet",   "mqttRetZ", "mqttRetP", "staticIp", "ip",       "subnet",   "gateway",  "dns1",     "dns2",     "loginMeth", "userCode", "hkOn",     "hkCode",   "ptPort",   "ipPass",
-                                 "gsmOn", "gsmRx", "gsmTx", "gsmNums", "gsmCall", "gsmArm", "gsmStat", "gsmCtl", "gsmPin", "wifi2Ssid", "wifi2Pass"};
+                                 "gsmOn", "gsmRx", "gsmTx", "gsmNums", "gsmCall", "gsmArm", "gsmStat", "gsmCtl", "gsmPin", "wifi2Ssid", "wifi2Pass", "ledMode", "ledPin", "ledBri"};
 #if CONFIG_IDF_TARGET_ESP32S3
 // Excluded: 0/3/45/46 (strapping), 19/20 (USB), 26-37 (flash + 8 MB PSRAM), 43/44 (USB-UART),
 // 38/48 (RGB LED, depending on the board version).
@@ -85,6 +85,9 @@ void settingsLoad() {
   cfg.ntpServer = p.getString("ntp", NTP_SERVER);
   cfg.tz = p.getString("tz", TZ_INFO);
   cfg.displayEnabled = HAS_DISPLAY && p.getBool("display", DISPLAY_ENABLED);
+  cfg.ledMode = p.getUChar("ledMode", LED_MODE);
+  cfg.ledPin = p.getUChar("ledPin", LED_PIN);
+  cfg.ledBrightness = p.getUChar("ledBri", LED_BRIGHTNESS);
   cfg.mqttEnabled = p.getBool("mqttOn", MQTT_ENABLED);
   cfg.homekitEnabled = p.getBool("hkOn", HOMEKIT_ENABLED);
   cfg.passthroughPort = p.getUShort("ptPort", PASSTHROUGH_PORT);
@@ -157,6 +160,9 @@ void settingsSave() {
   p.putString("ntp", cfg.ntpServer);
   p.putString("tz", cfg.tz);
   p.putBool("display", cfg.displayEnabled);
+  p.putUChar("ledMode", cfg.ledMode);
+  p.putUChar("ledPin", cfg.ledPin);
+  p.putUChar("ledBri", cfg.ledBrightness);
   p.putBool("mqttOn", cfg.mqttEnabled);
   p.putBool("hkOn", cfg.homekitEnabled);
   p.putUShort("ptPort", cfg.passthroughPort);
@@ -272,6 +278,7 @@ const char* settingsValidate(const Settings& n) {
   if (n.loginMethod > 1) return "Unknown login method";
   if (n.ntpServer.isEmpty() || n.ntpServer.length() > 64) return "NTP server must be 1-64 characters";
   if (n.tz.isEmpty() || n.tz.length() > 64) return "Time zone must be 1-64 characters";
+  if (n.ledMode > 2 || n.ledBrightness > 2 || (n.ledPin != 48 && n.ledPin != 38)) return "Status LED: invalid setting";
   if (n.mqttEnabled && n.homekitEnabled) return "Choose MQTT or HomeKit - not both";
   if (n.passthroughPort < 1024 || n.passthroughPort == 1201 || n.passthroughPort == 3232)
     return "BabyWare pass-through port: 1024-65535 (not 1201 or 3232, used by HomeKit / OTA)";
@@ -327,6 +334,9 @@ void settingsToJson(JsonObject o) {
   o["ntpServer"] = cfg.ntpServer;
   o["tz"] = cfg.tz;
   o["displayEnabled"] = cfg.displayEnabled;
+  o["ledMode"] = cfg.ledMode;
+  o["ledPin"] = cfg.ledPin;
+  o["ledBrightness"] = cfg.ledBrightness;
   o["mqttEnabled"] = cfg.mqttEnabled;
   o["homekitEnabled"] = cfg.homekitEnabled;
   o["passthroughPort"] = cfg.passthroughPort;
@@ -389,6 +399,9 @@ void settingsFromJson(JsonObjectConst o, Settings& s) {
   str("ntpServer", s.ntpServer);
   str("tz", s.tz);
   boolean("displayEnabled", s.displayEnabled);
+  u8("ledMode", s.ledMode);
+  u8("ledPin", s.ledPin);
+  u8("ledBrightness", s.ledBrightness);
   boolean("mqttEnabled", s.mqttEnabled);
   boolean("homekitEnabled", s.homekitEnabled);
   str("ip150Password", s.ip150Password);

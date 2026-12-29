@@ -125,6 +125,16 @@
 #define HAS_DISPLAY       1
 #endif
 
+// RGB status LED on the ESP32-S3 boards (colours: src/ledcolor.h)
+#if CONFIG_IDF_TARGET_ESP32S3
+#define HAS_RGB_LED       1
+#else
+#define HAS_RGB_LED       0
+#endif
+#define LED_MODE          2     // 0 = off, 1 = without the armed state, 2 = everything
+#define LED_PIN           48    // 48 on most boards, 38 on the DevKitC-1 v1.1
+#define LED_BRIGHTNESS    1     // 0 = low, 1 = medium, 2 = high
+
 // T-Display buttons (only used when the display is enabled)
 #define BUTTON_PAGE       35   // next display page
 #define BUTTON_BACKLIGHT  0    // backlight on/off
