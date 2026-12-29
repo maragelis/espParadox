@@ -126,6 +126,7 @@ void handleGetConfig() {
   d["readLabels"] = cfg.readLabels;
   d["ntpServer"] = cfg.ntpServer;
   d["tz"] = cfg.tz;
+  d["hasDisplay"] = (bool)HAS_DISPLAY;
   d["displayEnabled"] = cfg.displayEnabled;
   d["mqttEnabled"] = cfg.mqttEnabled;
   d["integration"] = cfg.homekitEnabled ? "homekit" : cfg.mqttEnabled ? "mqtt" : "none";
@@ -230,7 +231,7 @@ void handleSetConfig() {
   n.readLabels = server.arg("readLabels") == "on";
   n.ntpServer = arg("ntpServer");
   n.tz = arg("tz");
-  n.displayEnabled = server.arg("displayEnabled") == "on";
+  n.displayEnabled = HAS_DISPLAY && server.arg("displayEnabled") == "on";
   String integ = arg("integration");  // none | mqtt | homekit - only one at a time
   n.mqttEnabled = integ == "mqtt";
   n.homekitEnabled = integ == "homekit";
@@ -263,13 +264,13 @@ void handleSetConfig() {
     if (!ok) return reply(false, "SMS: up to 4 phone numbers with country code, separated by commas, e.g. +306912345678");
     n.gsmNumbers = list;
     long p;
-    if (parseNum(arg("gsmRxPin"), 0, 39, p)) n.gsmRxPin = p;
-    if (parseNum(arg("gsmTxPin"), 0, 39, p)) n.gsmTxPin = p;
+    if (parseNum(arg("gsmRxPin"), 0, 48, p)) n.gsmRxPin = p;
+    if (parseNum(arg("gsmTxPin"), 0, 48, p)) n.gsmTxPin = p;
   }
 
   long rx, tx, mport;
-  if (!parseNum(arg("rxPin"), 0, 39, rx)) return reply(false, "Invalid RX pin");
-  if (!parseNum(arg("txPin"), 0, 39, tx)) return reply(false, "Invalid TX pin");
+  if (!parseNum(arg("rxPin"), 0, 48, rx)) return reply(false, "Invalid RX pin");
+  if (!parseNum(arg("txPin"), 0, 48, tx)) return reply(false, "Invalid TX pin");
   if (!parseNum(arg("mqttPort"), 1, 65535, mport)) return reply(false, "MQTT port must be 1-65535");
   n.rxPin = rx;
   n.txPin = tx;
@@ -337,6 +338,16 @@ void handleRestore() {
   if (d["type"] != "espParadox-backup") return reply(false, "That file isn't a Paradox bridge backup");
   Settings n = cfg;
   settingsFromJson(d["settings"].as<JsonObjectConst>(), n);
+  // Backup from another board type: its pins may not exist here, keep this board's.
+  n.displayEnabled = HAS_DISPLAY && n.displayEnabled;
+  if (!settingsRxPinValid(n.rxPin, n.displayEnabled) || !settingsTxPinValid(n.txPin, n.displayEnabled)) {
+    n.rxPin = cfg.rxPin;
+    n.txPin = cfg.txPin;
+  }
+  if (!settingsRxPinValid(n.gsmRxPin, n.displayEnabled) || !settingsTxPinValid(n.gsmTxPin, n.displayEnabled)) {
+    n.gsmRxPin = cfg.gsmRxPin;
+    n.gsmTxPin = cfg.gsmTxPin;
+  }
   if (const char* err = settingsValidate(n)) return reply(false, (String("Backup not restored: ") + err).c_str());
   int zonesRestored = 0;
   for (JsonObjectConst o : d["zones"].as<JsonArrayConst>()) {
@@ -415,8 +426,11 @@ void handleZone() {
   reply(true, "Zone saved (on the bridge only)");
 }
 
-void handleScan() {
-  if (!auth()) return;
+String scanJson() {
+  if (WiFi.status() != WL_CONNECTED && cfg.wifiSsid.length()) {
+    WiFi.disconnect(false, false);  // no scan is possible during a join; netLoop() joins again
+    delay(100);
+  }
   int n = WiFi.scanNetworks();  // blocks ~2-3 s
   if (n == WIFI_SCAN_RUNNING) {  // netLoop() is looking for the main network: scan after that
     for (int i = 0; i < 80 && WiFi.scanComplete() == WIFI_SCAN_RUNNING; i++) delay(100);
@@ -437,7 +451,76 @@ void handleScan() {
   WiFi.scanDelete();
   String s;
   serializeJson(d, s);
+  return s;
+}
+
+void handleScan() {
+  if (!auth()) return;
+  server.send(200, "application/json", scanJson());
+}
+
+// ---- First set-up page (captive portal) --------------------------------------
+// On the bridge's own access point only. Without login only during first set-up
+// (netSetupMode); afterwards the page just points to the settings behind the login.
+
+String setupScan;           // network list made at start-up
+bool setupSkipped = false;  // "Continue without WiFi" (until the next reboot)
+
+bool viaAp() { return server.client().localIP() == WiFi.softAPIP(); }
+bool setupOpen() { return viaAp() && netSetupMode(); }
+
+void toSetupPage() {
+  server.sendHeader("Location", "http://" + WiFi.softAPIP().toString() + "/setup");
+  server.sendHeader("Cache-Control", "no-store");
+  server.send(302, "text/plain", "");
+}
+
+// A request on the access point for another site: the phone checking for internet access.
+bool foreignHost() {
+  String h = server.hostHeader();
+  int colon = h.indexOf(':');
+  if (colon >= 0) h.remove(colon);
+  return viaAp() && h != WiFi.softAPIP().toString();
+}
+
+void handleSetupPage() {
+  if (!viaAp()) {
+    server.sendHeader("Location", "/settings");
+    return server.send(302, "text/plain", "");
+  }
+  server.sendHeader("Cache-Control", "no-store");
+  server.send_P(200, "text/html", kSetupHtml);
+}
+
+void handleSetupInfo() {
+  if (!viaAp()) return reply(false, "Only on the bridge's own access point");
+  JsonDocument d;
+  d["open"] = setupOpen();
+  d["retry"] = cfg.wifiSsid.length() > 0;
+  d["hostname"] = cfg.hostname;
+  d["ap"] = cfg.apSsid;
+  String s;
+  serializeJson(d, s);
+  server.sendHeader("Cache-Control", "no-store");
   server.send(200, "application/json", s);
+}
+
+void handleSetupScan() {
+  if (!setupOpen()) return reply(false, "Log in to change the WiFi settings");
+  if (setupScan.length() < 3 || server.hasArg("fresh")) setupScan = scanJson();
+  server.send(200, "application/json", setupScan);
+}
+
+void handleSetupSave() {
+  if (!setupOpen()) return reply(false, "Log in to change the WiFi settings");
+  Settings n = cfg;
+  n.wifiSsid = server.arg("ssid");
+  n.wifiPassword = server.arg("password");
+  if (n.wifiSsid.isEmpty()) return reply(false, "Enter the network name");
+  if (const char* err = settingsValidate(n)) return reply(false, err);
+  netSetupSaved();
+  reply(true, "Saved. Rebooting.");
+  applySettings(n, "WiFi saved from the set-up page");
 }
 
 }  // namespace
@@ -693,7 +776,14 @@ void fillStatus(JsonDocument& d) {
 
 void webBegin(paradox::Panel& p) {
   panel = &p;
+  server.on("/setup", HTTP_GET, handleSetupPage);
+  server.on("/api/setup", HTTP_GET, handleSetupInfo);
+  server.on("/api/setup", HTTP_POST, handleSetupSave);
+  server.on("/api/setup/scan", HTTP_GET, handleSetupScan);
+  if (cfg.wifiSsid.isEmpty()) setupScan = scanJson();  // before anyone joins: a scan disturbs the access point
   server.on("/", HTTP_GET, [] {
+    if (server.hasArg("nowifi")) setupSkipped = true;
+    if (foreignHost() || (setupOpen() && !setupSkipped)) return toSetupPage();
     if (!auth()) return;
     server.send_P(200, "text/html", kIndexHtml);
   });
@@ -864,7 +954,10 @@ void webBegin(paradox::Panel& p) {
     reply(true, "Rebooting.");
     restartAtMs = millis() + 1000;
   });
-  server.onNotFound([] { server.send(404, "text/plain", "not found"); });
+  server.onNotFound([] {
+    if (foreignHost()) return toSetupPage();
+    server.send(404, "text/plain", "not found");
+  });
   server.begin();
 }
 

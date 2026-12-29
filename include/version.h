@@ -62,4 +62,8 @@
 //   1.23.1 Settings: the SMS tab opens (it jumped back to Network)
 //   1.24.0 Second WiFi network: used when the main one fails, returns to the main one by itself.
 //          The bridge does the WiFi reconnects also with HomeKit on
-#define FW_VERSION "1.24.0"
+//   1.25.0 ESP32-S3 build (DevKitC-1 style boards, N16R8: 16 MB flash, 8 MB PSRAM, no display);
+//          restoring a backup from another board type keeps this board's pins
+//   1.26.0 First set-up page: joining ParadoxBridge opens a page with only the WiFi settings
+//          (captive portal, no login until the bridge has joined a network)
+#define FW_VERSION "1.26.0"

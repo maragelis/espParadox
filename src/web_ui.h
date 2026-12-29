@@ -248,7 +248,7 @@ button.primary{background:var(--info);border-color:var(--info);color:#fff}button
  <label>Allow PlatformIO OTA<input name="otaNetwork" type="checkbox"></label>
  <div class="hint">ArduinoOTA on port 3232, password = web password. Uploads from the Firmware section below always work.</div>
 </fieldset>
-<fieldset data-tab="system"><legend>Board</legend>
+<fieldset data-tab="system" id="boardBox"><legend>Board</legend>
  <label>TTGO T-Display screen<input name="displayEnabled" type="checkbox"></label>
  <div class="hint">Untick for other ESP32 boards: the screen is never initialised and its pins (4, 5, 14, 16, 18, 19, 23, 34, 35) become free for the panel UART.</div>
 </fieldset>
@@ -372,7 +372,7 @@ button.primary{background:var(--info);border-color:var(--info);color:#fff}button
  <button type="button" class="danger" id="zreset">Reset all zone names / modes</button></div>
 </fieldset>
 <fieldset data-tab="system"><legend>Firmware update</legend>
- <div class="hint" style="margin-bottom:8px">Running v)HTML" FW_VERSION R"HTML(. Choose <code>firmware.bin</code> (from <code>.pio/build/ttgo-t-display/</code>) - the bridge installs it and reboots. Settings are kept.</div>
+ <div class="hint" style="margin-bottom:8px">Running v)HTML" FW_VERSION R"HTML(. Choose <code>firmware.bin</code> for this board type (from <code>.pio/build/&lt;board&gt;/</code>) - the bridge installs it and reboots. Settings are kept.</div>
  <div class="actions"><input type="file" id="fw" accept=".bin" style="width:auto"><button type="button" class="primary" id="fwgo">Upload firmware</button></div>
  <progress id="fwp" max="100" value="0" style="width:100%;margin-top:10px" hidden></progress>
  <div id="fwmsg" class="hint"></div>
@@ -395,7 +395,7 @@ async function load(){
  document.getElementById("mqttTopic").textContent=c.mqttTopic||c.mqttBase;
  ipCur=c.current;document.getElementById('ipNow').textContent=c.current.connected?('Now: '+c.current.ip+' / '+c.current.subnet+', gateway '+c.current.gateway+', DNS '+c.current.dns1):'';
  document.getElementById('staticBox').hidden=!c.staticIp;
- f.displayEnabled.checked=c.displayEnabled;pinCfg=c.pins;
+ f.displayEnabled.checked=c.displayEnabled;if(!c.hasDisplay)document.getElementById('boardBox').style.display='none';pinCfg=c.pins;
  f.passthroughPort.value=c.passthroughPort;
  f.ip150Password.placeholder=c.ip150PasswordSet?'•••••• (unchanged)':'';
  f.integration.value=c.integration;integrationBoxes();loadHomekit();
@@ -615,4 +615,85 @@ document.getElementById('fwgo').onclick=()=>{
  x.onload=()=>{let j={message:'HTTP '+x.status};try{j=JSON.parse(x.responseText)}catch(e){}
   m.textContent=j.message;if(j.ok)setTimeout(()=>location.reload(),15000)};
  x.onerror=()=>{m.textContent='Upload failed (connection lost)'};x.send(fd)};
+</script></body></html>)HTML";
+
+// First set-up page (captive portal) on the bridge's own access point: only the WiFi network.
+static const char kSetupHtml[] PROGMEM = R"HTML(<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Paradox Bridge WiFi</title>
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--fg:#1d2330;--mute:#6b7280;--line:#d5dae0;--bad:#dc2626;--info:#2563eb}
+@media (prefers-color-scheme:dark){:root{--bg:#111418;--card:#1a1f26;--fg:#e6e9ee;--mute:#9aa3af;--line:#3a434f}}
+*{box-sizing:border-box}body{margin:0;font:16px/1.45 system-ui,sans-serif;background:var(--bg);color:var(--fg)}
+main{max-width:440px;margin:auto;padding:20px 16px}h1{font-size:21px;margin:0 0 4px}
+p{margin:6px 0}.mute{color:var(--mute);font-size:14px}a{color:var(--info)}
+form,.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin:14px 0}
+label{display:block;font-weight:600;margin:0 0 14px}
+input[type=text],input[type=password],select{display:block;width:100%;font:inherit;padding:10px;margin-top:5px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}
+.show{font-weight:400;font-size:14px;margin-top:-6px}
+button{font:inherit;padding:11px 14px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--fg);cursor:pointer}
+button.primary{width:100%;background:var(--info);border-color:var(--info);color:#fff;font-weight:600}
+button:disabled{opacity:.6}#msg{color:var(--bad);font-weight:600}#msg:empty{display:none}
+[hidden]{display:none!important}
+</style></head><body><main>
+<h1>Paradox Bridge</h1>
+<div id="setup" hidden>
+<p>Connect the bridge to your WiFi.</p>
+<p id="retry" class="mute" hidden>It could not join the network you entered. Check the name and password.</p>
+<form id="f">
+<label>WiFi network<select id="list"><option value="">Searching...</option></select></label>
+<label id="other" hidden>Network name<input type="text" id="ssid" maxlength="32" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off"></label>
+<label>Password<input type="password" id="pw" maxlength="63" autocapitalize="none" autocorrect="off" autocomplete="off"></label>
+<label class="show"><input type="checkbox" id="show"> Show password</label>
+<p id="msg"></p>
+<button class="primary" id="go">Connect</button>
+</form>
+<p class="mute">Only 2.4 GHz networks are listed. <a href="#" id="again">Search again</a></p>
+<p class="mute"><a href="/?nowifi=1">Continue without WiFi</a> (needs the web login)</p>
+</div>
+<div id="done" class="card" hidden>
+<p><b>Saved. The bridge restarts and joins <span id="name"></span>.</b></p>
+<ol style="padding-left:20px;margin:10px 0">
+<li>Connect this phone or computer to the same WiFi.</li>
+<li>Open <b>http://<span id="host"></span>-&lt;number&gt;.local</b>, where the number is the last part of the bridge's IP address (see your router's device list, or the bridge's screen).</li>
+<li>Log in and change the web password under Settings, Security.</li>
+</ol>
+<p class="mute">If the <span id="ap"></span> network is back after a minute, the password was probably wrong: join it again.</p>
+</div>
+<div id="locked" class="card" hidden>
+<p><b>The bridge can't join its WiFi network right now.</b> It keeps trying.</p>
+<p>To change the WiFi settings, open <a href="/settings#network">http://192.168.4.1/settings</a> in your browser and log in.</p>
+</div>
+</main><script>
+const $=i=>document.getElementById(i),err=t=>{$('msg').textContent=t};
+let nets=[];
+const pick=()=>{$('other').hidden=$('list').value!=='*'};
+$('list').onchange=pick;
+$('show').onchange=()=>{$('pw').type=$('show').checked?'text':'password'};
+async function scan(fresh){
+ $('list').replaceChildren(new Option('Searching...',''));
+ try{nets=await (await fetch('/api/setup/scan'+(fresh?'?fresh=1':''))).json()}catch(e){nets=[]}
+ nets.sort((a,b)=>b.rssi-a.rssi);
+ $('list').replaceChildren(...nets.map((n,i)=>new Option(n.ssid+(n.open?' (open)':'')+(n.rssi<-80?' - weak signal':''),String(i))),new Option('Other network...','*'));
+ pick();
+}
+$('again').onclick=e=>{e.preventDefault();scan(true)};
+$('f').onsubmit=async e=>{
+ e.preventDefault();err('');
+ const v=$('list').value,n=v===''||v==='*'?null:nets[+v];
+ if(v==='')return err('Wait for the network list');
+ const ssid=n?n.ssid:$('ssid').value,pw=$('pw').value;
+ if(!ssid)return err('Enter the network name');
+ if(pw?pw.length<8:!(n&&n.open)&&!confirm('Is this network open (no password)?'))return err(pw?'The password has at least 8 characters':'Enter the password');
+ $('go').disabled=true;
+ try{const j=await (await fetch('/api/setup',{method:'POST',body:new URLSearchParams({ssid,password:n&&n.open?'':pw})})).json();
+  if(!j.ok){err(j.message);$('go').disabled=false;return}
+  $('name').textContent=ssid;$('setup').hidden=true;$('done').hidden=false;
+ }catch(x){err('No answer from the bridge. Check that you are still on its WiFi and try again.');$('go').disabled=false}
+};
+fetch('/api/setup').then(r=>r.json()).then(s=>{
+ $('host').textContent=s.hostname;$('ap').textContent=s.ap;
+ if(!s.open){$('locked').hidden=false;return}
+ $('setup').hidden=false;$('retry').hidden=!s.retry;scan(false)});
 </script></body></html>)HTML";

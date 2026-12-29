@@ -80,8 +80,8 @@ Your panel keeps protecting the house on its own. Don't rely on Homey, Home Assi
 
 <section id="wiring"><h2>3. Wiring and power</h2>
 <div class="tw"><table><tr><th>Panel serial connector</th><th>ESP32</th></tr>
-<tr><td>TX (5 V signal)</td><td>through a <b>voltage divider</b> (1&nbsp;k&Omega; in series, 2&nbsp;k&Omega; to GND) to the RX pin (factory: GPIO27)</td></tr>
-<tr><td>RX</td><td>TX pin (factory: GPIO26) - the 3.3 V signal is read fine by the panel</td></tr>
+<tr><td>TX (5 V signal)</td><td>through a <b>voltage divider</b> (1&nbsp;k&Omega; in series, 2&nbsp;k&Omega; to GND) to the RX pin (factory: GPIO27, ESP32-S3: GPIO4)</td></tr>
+<tr><td>RX</td><td>TX pin (factory: GPIO26, ESP32-S3: GPIO5) - the 3.3 V signal is read fine by the panel</td></tr>
 <tr><td>GND</td><td>GND</td></tr></table></div>
 <ul>
 <li>The pins can be changed on <i>Settings &rarr; System &rarr; Panel connection pins</i>. Avoid GPIO12 - the board may not start with the panel connected to it (that's why it isn't offered).</li>
@@ -92,8 +92,8 @@ Your panel keeps protecting the house on its own. Don't rely on Homey, Home Assi
 <section id="first"><h2>4. First start</h2>
 <ol>
 <li>Power the bridge. If it doesn't know a WiFi network (or can't join it for 30 seconds) it opens its own WiFi: <b>ParadoxBridge</b> (factory password <code>paradox123</code>).</li>
-<li>Connect to it and open <code>http://192.168.4.1</code>. Log in with <code>admin</code> / <code>changeme</code>.</li>
-<li><i>Settings &rarr; Network</i>: choose your WiFi (<b>Scan</b> lists networks), enter its password, press <b>Save</b>. The bridge reboots and joins your network; the display shows its new address. It's also reachable as <code>http://paradox-&lt;last number of its IP&gt;.local</code> (e.g. <code>paradox-84.local</code> at 192.168.2.84), so two bridges on one network never clash.</li>
+<li>Join it with your phone or computer. The WiFi set-up page opens by itself (otherwise open <code>http://192.168.4.1</code>). Choose your WiFi, enter its password and press <b>Connect</b>. No login is needed until the bridge has joined a network for the first time.</li>
+<li>The bridge reboots and joins your network; the display shows its new address. Log in there with <code>admin</code> / <code>changeme</code>. If <b>ParadoxBridge</b> comes back, the WiFi password was wrong: join it and try again. It's also reachable as <code>http://paradox-&lt;last number of its IP&gt;.local</code> (e.g. <code>paradox-84.local</code> at 192.168.2.84), so two bridges on one network never clash.</li>
 <li><i>Settings &rarr; Security</i>: change the password.</li>
 <li><i>Settings &rarr; Panel</i>: choose the login method (next section) and Save.</li>
 <li><i>System &rarr; Backup</i>: download a backup once everything works.</li>
@@ -181,8 +181,8 @@ Your panel keeps protecting the house on its own. Don't rely on Homey, Home Assi
 <p>With a SIM800L module and a SIM card, the bridge texts you on an alarm, tamper, AC failure or low panel battery, and can ring you on an alarm. It works without WiFi or internet.</p>
 <div class="tw"><table>
 <tr><th>SIM800L</th><th>Connect to</th></tr>
-<tr><td>TXD</td><td>GPIO33 (RX), directly</td></tr>
-<tr><td>RXD</td><td>GPIO32 (TX) through 1 k&Omega;, plus 4.7 k&Omega; from RXD to GND (the modem's pins are 2.8 V)</td></tr>
+<tr><td>TXD</td><td>GPIO33 (RX; ESP32-S3: GPIO6), directly</td></tr>
+<tr><td>RXD</td><td>GPIO32 (TX; ESP32-S3: GPIO7) through 1 k&Omega;, plus 4.7 k&Omega; from RXD to GND (the modem's pins are 2.8 V)</td></tr>
 <tr><td>VCC</td><td>Its own <b>4.0 V</b> supply that can deliver <b>2 A</b>, with a 1000 &micro;F capacitor close to the module</td></tr>
 <tr><td>GND</td><td>Supply GND <b>and</b> the bridge's GND</td></tr>
 </table></div>

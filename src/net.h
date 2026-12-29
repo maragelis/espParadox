@@ -26,6 +26,10 @@ String netHostname();
 String netSuffix();                         // "-84" (empty until the IP number is known)
 String netWithSuffix(const String& base);   // base + suffix (not doubled), e.g. MQTT base topic
 
+// First set-up: no WiFi network entered yet, or the one from the set-up page was never joined.
+bool netSetupMode();
+void netSetupSaved();  // the set-up page saved a network: stay in set-up mode until it is joined
+
 void netBegin();
 void netLoop();
 NetInfo netInfo();

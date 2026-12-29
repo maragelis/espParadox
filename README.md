@@ -246,3 +246,24 @@ Optional SIM800L GSM modem on UART1 (T-Display and generic ESP32 boards), set up
 
 It needs a 2G network and a SIM card with its PIN turned off. Details are in the bridge's manual (`/manual`).
 The modem driver has a PC test with a simulated modem: see `test/sim800/test_sim800.cpp`.
+
+## ESP32-S3 build (N16R8)
+
+For ESP32-S3 DevKitC-1 style boards with 16 MB flash and 8 MB PSRAM (N16R8). No screen support.
+Tested on a board: start-up, PSRAM and WiFi set-up. Not tested yet: the panel link and the SIM800L.
+
+| Connection | ESP32-S3 pin |
+|---|---|
+| Panel TX (5 V), **through the 1 kΩ / 2 kΩ divider** | GPIO4 (RX) |
+| Panel RX | GPIO5 (TX) |
+| SIM800L TXD | GPIO6 (RX) |
+| SIM800L RXD, through 1 kΩ plus 4.7 kΩ to GND | GPIO7 (TX) |
+
+The pins can be changed in Settings. GPIO26-37 are used by the flash and PSRAM and are not offered.
+Connect the USB port marked "UART" or "COM" for uploading and the console (115200 baud):
+
+```
+python -m platformio run -e esp32-s3 -t upload --upload-port COMx
+```
+
+A settings backup from another board can be restored here; the pins of this board are kept.

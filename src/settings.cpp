@@ -16,6 +16,11 @@ constexpr const char* kKeys[] = {"wifiSsid", "wifiPass", "apSsid",   "apPass",  
                                  "tz",       "display",  "mqttOn",   "mqttHost", "mqttPort", "mqttUser", "mqttPass",
                                  "mqttBase", "mqttCtl",  "haDisc",   "haPrefix", "otaNet",   "mqttRetZ", "mqttRetP", "staticIp", "ip",       "subnet",   "gateway",  "dns1",     "dns2",     "loginMeth", "userCode", "hkOn",     "hkCode",   "ptPort",   "ipPass",
                                  "gsmOn", "gsmRx", "gsmTx", "gsmNums", "gsmCall", "gsmArm", "gsmStat", "gsmCtl", "gsmPin", "wifi2Ssid", "wifi2Pass"};
+#if CONFIG_IDF_TARGET_ESP32S3
+// Excluded: 0/3/45/46 (strapping), 19/20 (USB), 26-37 (flash + 8 MB PSRAM), 43/44 (USB-UART),
+// 38/48 (RGB LED, depending on the board version).
+constexpr uint8_t kOutputPins[] = {1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 21, 39, 40, 41, 42, 47};
+#else
 // Usable on any ESP32 board. Excluded: 0/1/3 (boot button, USB serial),
 // 6-11 (flash), 12 (strapping: idle-high panel TX would break boot).
 constexpr uint8_t kOutputPins[] = {2, 13, 15, 17, 21, 22, 25, 26, 27, 32, 33};
@@ -23,6 +28,7 @@ constexpr uint8_t kInputOnlyPins[] = {36, 39};
 // Used by the T-Display (screen, backlight, ADC, buttons) - free when the display is off.
 constexpr uint8_t kDisplayOutputPins[] = {4, 5, 14, 16, 18, 19, 23};
 constexpr uint8_t kDisplayInputPins[] = {34, 35};
+#endif
 
 template <size_t N>
 bool inList(const uint8_t (&list)[N], int pin) {
@@ -32,6 +38,11 @@ bool inList(const uint8_t (&list)[N], int pin) {
 }
 }  // namespace
 
+#if CONFIG_IDF_TARGET_ESP32S3
+bool settingsPinReservedByDisplay(int) { return false; }
+bool settingsTxPinValid(int pin, bool) { return inList(kOutputPins, pin); }
+bool settingsRxPinValid(int pin, bool) { return inList(kOutputPins, pin); }
+#else
 bool settingsPinReservedByDisplay(int pin) {
   return inList(kDisplayOutputPins, pin) || inList(kDisplayInputPins, pin);
 }
@@ -44,6 +55,8 @@ bool settingsRxPinValid(int pin, bool displayEnabled) {
   return settingsTxPinValid(pin, displayEnabled) || inList(kInputOnlyPins, pin) ||
          (!displayEnabled && inList(kDisplayInputPins, pin));
 }
+
+#endif
 
 void settingsLoad() {
   Preferences p;
@@ -71,7 +84,7 @@ void settingsLoad() {
   cfg.readLabels = p.getBool("labels", PARADOX_READ_LABELS);
   cfg.ntpServer = p.getString("ntp", NTP_SERVER);
   cfg.tz = p.getString("tz", TZ_INFO);
-  cfg.displayEnabled = p.getBool("display", DISPLAY_ENABLED);
+  cfg.displayEnabled = HAS_DISPLAY && p.getBool("display", DISPLAY_ENABLED);
   cfg.mqttEnabled = p.getBool("mqttOn", MQTT_ENABLED);
   cfg.homekitEnabled = p.getBool("hkOn", HOMEKIT_ENABLED);
   cfg.passthroughPort = p.getUShort("ptPort", PASSTHROUGH_PORT);

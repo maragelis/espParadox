@@ -9,9 +9,11 @@
 #include <ESPmDNS.h>
 #include <Preferences.h>
 #include <WiFi.h>
+#include <WiFiUdp.h>
 #include <time.h>
 
 #include "alarmlock.h"
+#include "captivedns.h"
 #include "config.h"
 #include "display.h"
 #include "events.h"
@@ -59,6 +61,42 @@ static constexpr int kReturnRssi = -75;  // go back to the main network from thi
 
 static bool staConfigured() { return cfg.wifiSsid.length() > 0; }
 static const String& targetSsid() { return picker.onSecond() ? cfg.wifi2Ssid : cfg.wifiSsid; }
+
+// First set-up (captive portal). The flag is only set by the set-up page and cleared by the
+// first successful join, so losing WiFi later never opens the page without a login.
+static bool setupPending = false;
+
+static void saveSetupPending(bool on) {
+  setupPending = on;
+  Preferences p;
+  p.begin("net", false);
+  p.putBool("setup", on);
+  p.end();
+}
+
+bool netSetupMode() { return !staConfigured() || setupPending; }
+void netSetupSaved() { saveSetupPending(true); }
+
+// While the access point is open every DNS name leads to the bridge: phones then show its page.
+static WiFiUDP dnsUdp;
+
+static void captiveDnsLoop() {
+  IPAddress ap = WiFi.softAPIP();
+  const uint8_t ip[4] = {ap[0], ap[1], ap[2], ap[3]};
+  uint8_t buf[512];
+  for (int i = 0; i < 8; i++) {
+    int size = dnsUdp.parsePacket();
+    if (size <= 0) return;
+    int n = dnsUdp.read(buf, sizeof buf);
+    IPAddress from = dnsUdp.remoteIP();
+    if (size > (int)sizeof buf || n <= 0 || from[0] != ap[0] || from[1] != ap[1] || from[2] != ap[2]) continue;
+    size_t len = captiveDnsReply(buf, n, sizeof buf, ip);
+    if (!len) continue;
+    dnsUdp.beginPacket(from, dnsUdp.remotePort());
+    dnsUdp.write(buf, len);
+    dnsUdp.endPacket();
+  }
+}
 
 // Last IP number for the name suffix (0 = unknown yet -> no suffix).
 static uint8_t hostOctet = 0;  // remembered / current IP number
@@ -161,12 +199,19 @@ static void startAp() {
   // An AP password shorter than 8 characters is invalid; fall back to an open AP.
   const char* pass = cfg.apPassword.length() >= 8 ? cfg.apPassword.c_str() : nullptr;
   WiFi.softAP(cfg.apSsid.c_str(), pass);
+  dnsUdp.begin(53);
   apActive = true;
   Serial.printf("[wifi] access point '%s' at %s\n", cfg.apSsid.c_str(),
                 WiFi.softAPIP().toString().c_str());
 }
 
 void netBegin() {
+  {
+    Preferences p;
+    p.begin("net", true);
+    setupPending = p.getBool("setup", false);
+    p.end();
+  }
   loadHostOctet();
   WiFi.setHostname(hostName.c_str());
   Serial.printf("[wifi] network name %s.local\n", hostName.c_str());
@@ -195,6 +240,7 @@ void netBegin() {
 }
 
 void netLoop() {
+  if (apActive) captiveDnsLoop();
   if (!staConfigured()) return;
   static bool wasConnected = false;
   static bool scanning = false;
@@ -204,10 +250,12 @@ void netLoop() {
   if (connected) {
     if (!wasConnected) {
       Serial.printf("[wifi] connected to '%s', IP %s\n", targetSsid().c_str(), WiFi.localIP().toString().c_str());
+      if (setupPending) saveSetupPending(false);
       checkHostOctet();
       if (millis() < 60000) memStep("wifi connected");
     }
     if (apActive) {
+      dnsUdp.stop();
       WiFi.softAPdisconnect(true);
       WiFi.mode(WIFI_STA);
       apActive = false;
@@ -476,7 +524,10 @@ void setup() {
   memStep("start");
   settingsLoad();
   pinMode(BUTTON_RESET, INPUT_PULLUP);
-  Serial.printf("Board: %s\n", cfg.displayEnabled ? "TTGO T-Display (display on)" : "generic ESP32 (display off)");
+  Serial.printf("Board: %s\n", cfg.displayEnabled ? "TTGO T-Display (display on)" : CONFIG_IDF_TARGET " (no display)");
+#if CONFIG_IDF_TARGET_ESP32S3
+  Serial.printf("Flash: %u MB  PSRAM: %u KB\n", (unsigned)(ESP.getFlashChipSize() >> 20), (unsigned)(ESP.getPsramSize() >> 10));
+#endif
 
   displayBegin();  // does nothing when the display is disabled
   memStep("display");
