@@ -74,7 +74,7 @@ function render(s){
  $('wifi').textContent=(s.wifi.connected?s.wifi.ssid+(s.wifi.second?' (second network) ':' ')+s.wifi.ip+' ('+s.wifi.rssi+' dBm)':'')+(s.wifi.ap?'  AP '+s.wifi.apIp:'');
  $('parts').replaceChildren(...s.partitions.filter(p=>p.inUse).map(p=>{
   const st=p.alarm?pill('ALARM','bad'):p.armed?pill(p.mode.toUpperCase(),'warn'):pill('DISARMED','ok');
-  const fl=[];for(const [k,t] of [['ready','ready'],['entryDelay','entry delay'],['exitDelay','exit delay'],['alarmMemory','alarm memory'],['zoneBypassed','bypass active'],['bell','bell'],['stayD','StayD'],['forceArmed','force armed']])if(p[k])fl.push(pill(t,'info'));
+  const fl=[];for(const [k,t] of [['ready','ready'],['entryDelay','entry delay'],['exitDelay','exit delay'],['alarmMemory','alarm memory'],['zoneBypassed','bypass active'],['bell','bell'],['stayD','StayD'],['forceArmed','force armed']])if(p[k])fl.push(pill(k==='exitDelay'&&p.targetMode!==p.mode?t+', changing to '+p.targetMode:t,'info'));
   const n={partition:p.id};
   return el('div',{class:'card'},el('h2',{},p.label+' (area '+p.id+')'),el('div',{},st,' ',...fl),
    el('div',{class:'btns'},
@@ -142,6 +142,10 @@ button.primary{background:var(--info);border-color:var(--info);color:#fff}button
 .cmp{border-collapse:collapse;width:100%;font-size:13px}.cmp th,.cmp td{text-align:left;padding:5px 8px;border-bottom:1px solid var(--line);vertical-align:top}.cmp th{color:var(--mute);font-weight:600}.cmp td:first-child{color:var(--mute);white-space:nowrap}
 .tablewrap{overflow-x:auto}
 .tabs #saveAll{border:1px solid var(--info);border-radius:7px;color:#fff;background:var(--info);padding:7px 16px}
+dialog{width:min(420px,calc(100vw - 32px));background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:12px;padding:18px}
+dialog::backdrop{background:rgba(0,0,0,.55)}dialog h2{font-size:17px;margin:0 0 10px}dialog progress{width:100%;height:12px}
+dialog ul{list-style:none;padding:0;margin:12px 0}dialog li{padding:3px 0;color:var(--mute)}dialog li.now{color:var(--fg);font-weight:600}dialog li.ok{color:var(--fg)}
+#rrMsg{min-height:2.8em;margin:0 0 12px}#rrMsg.err{color:var(--bad);font-weight:600}
 .zdirty td{background:rgba(37,99,235,.08)}
 #msg:empty{display:none}.ver{font-size:12px;font-weight:500;color:var(--mute)}
 </style></head><body>
@@ -296,7 +300,7 @@ button.primary{background:var(--info);border-color:var(--info);color:#fff}button
 <fieldset data-tab="system"><legend>Panel connection pins</legend>
  <label>RX pin (from panel TX)<select name="rxPin"></select></label>
  <label>TX pin (to panel RX)<select name="txPin"></select></label>
- <div class="hint">The ESP32 pins wired to the panel's serial connector. Panel TX is 5 V: use a voltage divider on the RX pin. The list depends on the Board setting above.</div>
+ <div class="hint">The ESP32 pins wired to the panel's serial connector. Panel TX is 5 V: use a voltage divider on the RX pin. <span id="pinHint">The list depends on the Board setting above.</span></div>
 </fieldset>
 <fieldset data-tab="panel"><legend>Paradox panel</legend>
  <label>Login method<select name="loginMethod"><option value="0">PC password [911]</option><option value="1">User code</option></select></label>
@@ -397,6 +401,9 @@ button.primary{background:var(--info);border-color:var(--info);color:#fff}button
  <div id="fwmsg" class="hint"></div>
 </fieldset>
 </main>
+<dialog id="rr" aria-labelledby="rrTitle"><h2 id="rrTitle">Reading the panel</h2>
+<progress id="rrBar" max="100" value="0" aria-labelledby="rrTitle"></progress><ul id="rrList"></ul><p id="rrMsg" role="status"></p>
+<div class="actions"><button type="button" id="rrAgain" hidden>Try again</button><button type="button" class="primary" id="rrClose">Hide</button></div></dialog>
 <script>
 const f=document.getElementById('f'),msg=document.getElementById('msg');
 const show=(t,err)=>{msg.textContent=t;msg.className=err?'err':''};
@@ -418,10 +425,10 @@ async function load(){
  f.displayEnabled.checked=c.displayEnabled;if(!c.hasLed)document.getElementById('ledBox').style.display='none';
  for(const k of ['ledMode','ledBrightness','ledPin'])f[k].value=String(c[k]);
  f.ledEnabled.checked=c.ledEnabled;ledBoxes();
- if(!c.hasDisplay)document.getElementById('boardBox').style.display='none';pinCfg=c.pins;
+ if(!c.hasDisplay)document.getElementById('boardBox').style.display=document.getElementById('pinHint').style.display='none';pinCfg=c.pins;
  f.passthroughPort.value=c.passthroughPort;
  f.ip150Password.placeholder=c.ip150PasswordSet?'•••••• (unchanged)':'';
- f.integration.value=c.integration;integrationBoxes();loadHomekit();
+ f.integration.value=integrationSaved=c.integration;integrationBoxes();loadHomekit();
  f.mqttHost.value=c.mqttHost;f.mqttPort.value=c.mqttPort;f.mqttUser.value=c.mqttUser;
  f.mqttBase.value=c.mqttBase;f.haDiscovery.checked=c.haDiscovery;f.haPrefix.value=c.haPrefix;f.mqttAllowControl.checked=c.mqttAllowControl;f.mqttRetainZones.checked=c.mqttRetainZones;f.mqttRetainPanel.checked=c.mqttRetainPanel;f.otaNetwork.checked=c.otaNetwork;
  f.mqttPassword.placeholder=c.mqttPasswordSet?'•••••• (unchanged)':'none';
@@ -448,12 +455,13 @@ async function loadGsm(){
 setInterval(()=>{if(!document.getElementById('gsmState').closest('fieldset').hidden)loadGsm()},5000);
 document.getElementById('gsmTestSms').onclick=async()=>{const j=await api('/api/gsm/test',new URLSearchParams());show(j.message,!j.ok);loadGsm()};
 document.getElementById('gsmTestCall').onclick=async()=>{const j=await api('/api/gsm/test',new URLSearchParams({call:1}));show(j.message,!j.ok);loadGsm()};
-let pinCfg=null,ipCur=null,integrationSaved=null;
+let pinCfg=null,ipCur=null,integrationSaved=null,curTab='';
 // ---- smart home: MQTT or HomeKit ----
 function integrationBoxes(){
- const v=f.integration.value;if(integrationSaved===null)integrationSaved=v;
- document.getElementById('mqttBox').hidden=v!=='mqtt';
- document.getElementById('hkBox').hidden=v!=='homekit';
+ // Until the settings have loaded (integrationSaved is null) neither box is shown.
+ const v=integrationSaved===null?'':f.integration.value,here=curTab==='mqtt';
+ document.getElementById('mqttBox').hidden=!here||v!=='mqtt';
+ document.getElementById('hkBox').hidden=!here||v!=='homekit';
  document.getElementById('hkPending').hidden=!(v==='homekit'&&integrationSaved!=='homekit');
  document.getElementById('hkLive').hidden=!(v==='homekit'&&integrationSaved==='homekit');
  document.getElementById('hkLeaving').hidden=!(integrationSaved==='homekit'&&v!=='homekit');
@@ -469,6 +477,8 @@ async function loadHomekit(){
  }catch(e){document.getElementById('hkStatus').textContent='Status: unknown'}
 }
 setInterval(()=>{if(!document.getElementById('hkBox').hidden&&!document.getElementById('hkLive').hidden)loadHomekit()},5000);
+setInterval(async()=>{if(document.getElementById('mqttBox').hidden)return;
+ try{const s=await (await fetch('/api/status')).json();document.getElementById('mqttState').textContent='Status: '+s.mqtt}catch(e){}},5000);
 function loginBoxes(){const uc=f.loginMethod.value==='1';document.getElementById('userCodeBox').hidden=!uc;document.getElementById('pcBox').hidden=uc}
 f.loginMethod.onchange=loginBoxes;
 function ledBoxes(){document.getElementById('ledOpts').hidden=!f.ledEnabled.checked}
@@ -526,6 +536,7 @@ function showTab(name){
  if(name==='pwBox')name='security';
  if(!TABS.includes(name))name='network';
  document.querySelectorAll('[data-tab]').forEach(el=>{el.hidden=el.dataset.tab!==name});
+ curTab=name;integrationBoxes();  // MQTT / HomeKit box: only the chosen one
  document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.go===name));
  if(location.hash!=='#'+name)history.replaceState(null,'','#'+name);
 }
@@ -566,10 +577,17 @@ f.addEventListener('input',updateDirty);f.addEventListener('change',updateDirty)
 pwEls().forEach(e=>e.addEventListener('input',updateDirty));
 window.addEventListener('beforeunload',e=>{if(dirtyParts().any){e.preventDefault();e.returnValue=''}});
 async function api(url,body){const r=await fetch(url,{method:'POST',body});return r.json()}
+// A half-typed value in a box that the current choice hides (MQTT, user code, PC password) would
+// block Save without anything to see: put the saved value back.
+function fixUnused(){
+ const saved=new URLSearchParams(formSnapshot||''),box=id=>document.getElementById(id);
+ for(const [b,unused] of [[box('mqttBox'),f.integration.value!=='mqtt'],[box('userCodeBox'),f.loginMethod.value!=='1'],[box('pcBox'),f.loginMethod.value==='1']])
+  if(unused)b.querySelectorAll('input').forEach(e=>{if(!e.validity.valid)e.value=saved.get(e.name)||''});
+}
 async function saveAll(){
  const d=dirtyParts();
  if(!d.any){show('Nothing to save - no changes.');return}
- if(d.settings&&!f.reportValidity())return;
+ if(d.settings){fixUnused();if(!f.reportValidity())return}
  const [cur,nw,cf]=pwEls(),m=document.getElementById('pwMsg');
  if(d.pw){
   let err='';
@@ -608,10 +626,15 @@ async function saveAll(){
 document.getElementById('saveAll').onclick=saveAll;
 const areaTxt=m=>[1,2].filter(a=>m&(1<<(a-1))).join(' + ');
 function cell(t){const td=document.createElement('td');td.style.cssText='padding:5px 6px;border-bottom:1px solid var(--line);white-space:nowrap';if(t!==undefined)td.append(t);return td}
+let zonesTimer=null;
 async function loadZones(){
- const s=await (await fetch('/api/status')).json();const L=s.link;
+ clearTimeout(zonesTimer);
+ let s;try{s=await (await fetch('/api/status')).json()}catch(e){zonesTimer=setTimeout(loadZones,3000);return}
+ const L=s.link;
+ if(L.configReading||!(L.labelsValid||L.definitionsValid))zonesTimer=setTimeout(loadZones,3000);  // look again until the panel is read
  document.getElementById('cfgState').textContent=L.configReading?'Reading configuration from the panel…':
   L.definitionsValid?('Panel configuration loaded'+(L.configCached?' and cached on the bridge':'')+'.'):(L.labelsValid?'Zone names loaded. This panel model\'s zone definitions can\'t be read, so Auto shows the zones that have their own name in the panel.':'Panel configuration not read yet - zones on Auto stay hidden until it is.');
+ if(zoneEdits.size)return;  // don't overwrite unsaved changes
  document.getElementById('zt').replaceChildren(...s.zones.map(z=>{
   const name=document.createElement('input');name.value=z.customLabel;name.maxLength=32;name.placeholder=z.panelLabel;
   const mode=document.createElement('select');
@@ -627,8 +650,44 @@ async function loadZones(){
   tr.append(cell(String(z.id)),cell(z.panelLabel),cell(z.definitionName+(z.definition!==255?' ('+z.definition+')':'')),
    cell(areaTxt(z.partitions)+' (raw '+z.partitionRaw+')'),cell(name),cell(sensor),cell(mode));return tr}));
 }
-document.getElementById('reread').onclick=()=>post('/api/panel/reread').then(()=>setTimeout(loadZones,5000));
-document.getElementById('zreset').onclick=()=>{if(confirm('Clear all zone names and modes on the bridge?'))post('/api/zones/reset').then(loadZones)};
+// ---- Re-read panel configuration: overlay with progress ----
+const RR=['Zone names','Output (PGM) names','Area names','User names','Zone settings'],rr=id=>document.getElementById(id);
+let rrRun=0;  // number of the read being followed; a newer one ends the older
+function rrShow(part,pct,text,state){  // part: the step being read, 5 = all read; state: '' busy, 'ok' or 'err' = finished
+ rr('rrBar').value=pct;
+ rr('rrList').replaceChildren(...RR.map((n,i)=>{const li=document.createElement('li');li.textContent=(i<part?'\u2713 ':i===part&&!state?'\u25b8 ':'\u2013 ')+n;li.className=i<part?'ok':i===part&&!state?'now':'';return li}));
+ rr('rrMsg').textContent=text;rr('rrMsg').className=state==='err'?'err':'';
+ rr('rrClose').textContent=state?'Close':'Hide';rr('rrAgain').hidden=state!=='err';
+}
+async function reread(){
+ const run=++rrRun,wait=ms=>new Promise(r=>setTimeout(r,ms)),on=()=>run===rrRun&&rr('rr').open,status=async()=>(await (await fetch('/api/status')).json());
+ if(!rr('rr').open)rr('rr').showModal();
+ rrShow(0,0,'Asking the panel. Nothing is changed in it.','');
+ let part=0,pct=0,misses=0;const fail=t=>{rrShow(part,pct,t,'err')};
+ try{
+  const before=(await status()).link;
+  if(!on())return;
+  if(!before.configReading){const j=await api('/api/panel/reread',new URLSearchParams());
+   if(!j.ok){if(on())fail(before.state!=='online'?'The panel is not connected. Connect it first, then try again.':'The bridge could not start reading: '+j.message);return}}
+  while(on()){
+   let s;try{s=await status();misses=0}catch(e){if(++misses>=8)throw e;await wait(1000);continue}
+   if(!on())break;
+   const L=s.link;
+   if(L.configFails!==before.configFails){fail('The panel did not give all the data. The names from before are kept.');loadZones();return}
+   if(L.configReads!==before.configReads){
+    const unsaved=zoneEdits.size>0;loadZones();
+    rrShow(5,100,'Done. '+s.zones.filter(z=>z.enabled).length+' of '+s.zones.length+' zones are shown.'+(L.definitionsValid?'':' This panel model does not give its zone types and areas.')+(unsaved?' Your unsaved zone changes are kept.':''),'ok');return}
+   if(L.state!=='online')rrShow(part,pct,'The connection to the panel was lost. Waiting for it to come back...','');
+   else if(!L.configReading){fail('Reading stopped before it was complete. The names from before are kept.');return}
+   else{part=L.configPart;pct=Math.round(L.configDone*100/L.configTotal);rrShow(part,pct,'Reading '+RR[part].replace(/^./,c=>c.toLowerCase())+'... '+pct+'%','')}
+   await wait(700);
+  }
+  if(run===rrRun)loadZones();  // hidden: the bridge goes on reading, the zone list follows
+ }catch(e){if(on())fail('No answer from the bridge. Check the connection and try again.')}
+}
+document.getElementById('reread').onclick=reread;rr('rrAgain').onclick=reread;
+rr('rrClose').onclick=()=>rr('rr').close();
+document.getElementById('zreset').onclick=()=>{if(confirm('Clear all zone names and modes on the bridge?'))post('/api/zones/reset').then(()=>{zoneEdits.clear();updateDirty();loadZones()})};
 loadZones();
 document.getElementById('fwgo').onclick=()=>{
  const file=document.getElementById('fw').files[0],m=document.getElementById('fwmsg'),bar=document.getElementById('fwp');

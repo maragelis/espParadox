@@ -431,8 +431,8 @@ static void printStatus() {
                   i.fwRevision, i.fwBuild, i.panelId[0], i.panelId[1], panel.systemAlarm());
   for (int p = 0; p < paradox::kPartitions; p++) {
     const auto& a = panel.partition(p);
-    Serial.printf("Area %d '%s': %s%s%s\n", p + 1, a.label, a.modeName(), a.ready() ? " ready" : "",
-                  a.inAlarm() ? " ALARM" : "");
+    Serial.printf("Area %d '%s': %s%s%s%s%s\n", p + 1, a.label, a.modeName(), a.changing() ? " -> " : "",
+                  a.changing() ? a.targetName() : "", a.ready() ? " ready" : "", a.inAlarm() ? " ALARM" : "");
   }
   const char* t[32];
   int nt = listTroubles(panel.system(), t, 32);

@@ -27,14 +27,18 @@ bool statusReady() {
 }
 
 // HomeKit Security System states: 0 Stay(Home) 1 Away 2 Night 3 Disarmed 4 Triggered
-uint8_t targetFor(const paradox::Partition& a) {
-  if (!a.armed()) return 3;
-  if (a.stayArmed()) return 0;
-  if (a.sleepArmed()) return 2;
-  return 1;
+uint8_t stateFor(ArmMode m) {
+  switch (m) {
+    case ArmMode::Stay: return 0;
+    case ArmMode::Full: return 1;
+    case ArmMode::Sleep: return 2;
+    default: return 3;
+  }
 }
 
-uint8_t currentFor(const paradox::Partition& a) { return a.inAlarm() ? 4 : targetFor(a); }
+// Current and target differ during an exit delay: the Home app then shows "Arming...".
+uint8_t targetFor(const paradox::Partition& a) { return stateFor(a.target()); }
+uint8_t currentFor(const paradox::Partition& a) { return a.inAlarm() ? 4 : stateFor(a.mode()); }
 
 // Status page 0 (troubles: AC failure, no / low battery) has arrived.
 bool troublesReady() {

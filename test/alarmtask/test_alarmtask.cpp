@@ -17,6 +17,7 @@ static long long checks = 0;
 struct FakePanel {  // runs in the driver's thread
   HardwareSerial& port;
   uint8_t pattern = 0;
+  std::atomic<bool> refuseEeprom{false};
   int events = 0, actions = 0, closes = 0;
   uint32_t lastEvent = 0;
   std::string label = "Zone label A    ";
@@ -41,6 +42,8 @@ struct FakePanel {  // runs in the driver's thread
           a[0] = 0x50; a[2] = q[2]; a[3] = q[3];
           if (q[2] == 0x80) {
             if (q[3] == 2 || q[3] == 3) { if (q[3] == 2) pattern++; memset(&a[4], pattern, 32); }  // one value for all 32 zones
+          } else if (refuseEeprom) {
+            memset(a, 0, sizeof a); a[0] = 0x70;
           } else {
             memcpy(&a[4], label.data(), 16); memcpy(&a[20], label.data(), 16);
           }
@@ -91,10 +94,16 @@ int main() {
   });
 
   int sent = 0, loops = 0;
+  int done = 0, parts = 0;
   uint32_t t0 = millis(), lastArm = 0, lastStall = t0;
   while (millis() - t0 < 15000) {
     view.sync();
     loops++;
+    if (view.configReading()) {  // progress only goes forward, through all parts
+      CHECK(view.configDone() >= done && view.configDone() < view.configTotal() && view.configPart() < 5);
+      done = view.configDone();
+      parts |= 1 << view.configPart();
+    }
     uint8_t s = view.zone(0).status, g = view.zone(0).signal;
     for (int z = 1; z < paradox::kZones; z++) CHECK(view.zone(z).status == s && view.zone(z).signal == g);  // never half old, half new
     if (view.state() == paradox::LinkState::Online && millis() - lastArm > 700) { lastArm = millis(); if (view.armFull(0)) sent++; }
@@ -104,6 +113,14 @@ int main() {
     }
   }
   CHECK(view.state() == paradox::LinkState::Online && configReads == 1);
+  CHECK(!view.configReading() && view.configDone() == view.configTotal() && done > 20 && (parts & 0x19) == 0x19);
+  CHECK(view.configReads() == 1 && view.configFails() == 0);
+  sim.refuseEeprom = true;  // a refused read is reported and keeps the names
+  CHECK(view.rereadConfig() && view.configReading() && !view.rereadConfig());
+  std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+  view.sync();
+  CHECK(!view.configReading() && view.configReads() == 1 && view.configFails() == 1);
+  CHECK(!strncmp(view.zone(31).label, "Zone label", 10));
   view.disconnect();
   CHECK(view.stopped() && view.state() == paradox::LinkState::Disconnected);  // visible at once
   view.connect();

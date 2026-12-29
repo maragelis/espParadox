@@ -676,6 +676,11 @@ void fillStatus(JsonDocument& d) {
   link["checksumErrors"] = p.checksumErrors();
   link["countersAge"] = p.countersAgeSec();
   link["configReading"] = p.configReading();
+  link["configDone"] = p.configDone();
+  link["configTotal"] = p.configTotal();
+  link["configPart"] = p.configPart();
+  link["configReads"] = p.configReads();
+  link["configFails"] = p.configFails();
   link["labelsValid"] = p.labelsValid();
   link["definitionsValid"] = p.definitionsValid();
   link["configCached"] = panelConfigCached();
@@ -714,6 +719,7 @@ void fillStatus(JsonDocument& d) {
     o["label"] = a.label;
     o["inUse"] = partitionInUse(i);
     o["mode"] = a.modeName();
+    o["targetMode"] = a.targetName();
     o["armed"] = a.armed();
     o["ready"] = a.ready();
     o["alarm"] = a.inAlarm();

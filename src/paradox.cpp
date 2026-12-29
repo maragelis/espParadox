@@ -142,13 +142,6 @@ const char* Zone::delayName() const {
   return "none";
 }
 
-const char* Partition::modeName() const {
-  if (!armed()) return "disarmed";
-  if (stayArmed()) return "stay";
-  if (sleepArmed()) return "sleep";
-  return "full";
-}
-
 // ---------------------------------------------------------------------------
 
 void Panel::begin(HardwareSerial& port) {
@@ -523,6 +516,7 @@ void Panel::handleFrame(const uint8_t* m) {
       // EEPROM read not allowed - keep cached / default configuration.
       configBlockFailed_ = true;
       configBlock_ = kConfigBlocks;
+      configFails_++;
       Serial.println("[paradox] panel refused EEPROM read - using cached configuration");
     }
     return;
@@ -562,6 +556,7 @@ void Panel::handleFrame(const uint8_t* m) {
       lastLoginError_ = 0xFF;
       refusals_ = 0;
       state_ = LinkState::Online;
+      for (auto& p : partitions_) p.track.forget();
       lastError_[0] = '\0';
       statusPage_ = 0;
       configBlockFailed_ = false;
@@ -620,6 +615,7 @@ void Panel::handleStatus(const uint8_t* m) {
       sys_.repeaterKeypadSupervision = m[12];
       memcpy(partitions_[0].raw, &m[17], 4);
       memcpy(partitions_[1].raw, &m[21], 4);
+      for (auto& p : partitions_) p.track.update(p.raw);
       break;
     case 2:
       for (int z = 0; z < kZones; z++) zones_[z].status = m[4 + z];
@@ -666,6 +662,13 @@ void Panel::handleEeprom(const uint8_t* m) {
   if (++configBlock_ >= kConfigBlocks) finishConfigRead();
 }
 
+int Panel::configPart() const {
+  if (configBlock_ < kZoneLabelBlocks) return 0;
+  if (configBlock_ < kZoneLabelBlocks + kPgmLabelBlocks) return 1;
+  if (configBlock_ < kFirstUserBlock) return 2;
+  return configBlock_ < kFirstDefBlock ? 3 : 4;
+}
+
 uint16_t Panel::configBlockAddr(int block) {
   if (block < kZoneLabelBlocks) return kZoneLabelAddr + block * 0x20;
   block -= kZoneLabelBlocks;
@@ -681,6 +684,7 @@ uint16_t Panel::configBlockAddr(int block) {
 void Panel::finishConfigRead() {
   if (configBlockFailed_) {
     // Partial read: don't trust it. Keep whatever was cached before.
+    configFails_++;
     Serial.println("[paradox] configuration read incomplete - keeping cached configuration");
     return;
   }

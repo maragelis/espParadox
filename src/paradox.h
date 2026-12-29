@@ -9,6 +9,8 @@
 #include <Arduino.h>
 #include <functional>
 
+#include "areamode.h"
+
 namespace paradox {
 
 constexpr size_t kMsgLen = 37;
@@ -91,9 +93,15 @@ struct Partition {
   char label[kLabelLen + 1];
   uint8_t raw[4] = {0, 0, 0, 0};  // status page 1 bytes 17-20 / 21-24
 
-  bool armed() const { return raw[0] & 0x01; }
-  bool sleepArmed() const { return raw[0] & 0x02; }
-  bool stayArmed() const { return raw[0] & 0x04; }
+  AreaMode track;  // follows raw, see areamode.h
+
+  // The old mode stays in force here while the area changes to another one.
+  ArmMode mode() const { return track.mode(); }
+  ArmMode target() const { return track.target(); }
+  bool changing() const { return track.changing(); }
+  bool armed() const { return mode() != ArmMode::Disarmed; }
+  bool sleepArmed() const { return mode() == ArmMode::Sleep; }
+  bool stayArmed() const { return mode() == ArmMode::Stay; }
   bool strobe() const { return raw[0] & 0x10; }
   bool silentAlarm() const { return raw[0] & 0x20; }
   bool audibleAlarm() const { return raw[0] & 0x40; }
@@ -107,7 +115,8 @@ struct Partition {
   bool ready() const { return raw[3] & 0x01; }
   bool forceArmed() const { return raw[3] & 0x02; }
   bool stayD() const { return raw[3] & 0x04; }
-  const char* modeName() const;  // "disarmed" / "stay" / "sleep" / "full"
+  const char* modeName() const { return armModeName(mode()); }  // "disarmed" / "stay" / "sleep" / "full"
+  const char* targetName() const { return armModeName(target()); }
 };
 
 struct SystemStatus {
@@ -160,6 +169,7 @@ struct PanelData {
   int configBlock_ = 1 << 20;  // block being read; >= kConfigBlocks = not reading
   bool labelsValid_ = false, definitionsValid_ = false;
   uint32_t configReads_ = 0;  // complete configuration reads so far
+  uint32_t configFails_ = 0;  // reads that ended incomplete or refused
   PanelInfo info_;
   SystemStatus sys_;
   Zone zones_[kZones];
@@ -223,6 +233,13 @@ class Panel : private PanelData {
   bool systemAlarm() const { return systemAlarm_; }
   // Panel programming (read only - nothing is ever written to the panel EEPROM).
   bool configReading() const { return configBlock_ < kConfigBlocks; }
+  // Progress: blocks done of configTotal(), and the part being read:
+  // 0 zone names, 1 output names, 2 area names, 3 user names, 4 zone settings.
+  int configDone() const { return configReading() ? configBlock_ : kConfigBlocks; }
+  static constexpr int configTotal() { return kConfigBlocks; }
+  int configPart() const;
+  uint32_t configReads() const { return configReads_; }
+  uint32_t configFails() const { return configFails_; }
   bool labelsValid() const { return labelsValid_; }
   bool definitionsValid() const { return definitionsValid_; }
   bool rereadConfig();  // re-read labels + definitions now (if online)

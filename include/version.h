@@ -75,4 +75,9 @@
 //          panels without readable zone definitions
 //   1.29.1 Live panel events were ignored while logged in (message type 0xE1 / 0xE2 instead of 0xE0):
 //          event list, MQTT events and SMS alerts work now
-#define FW_VERSION "1.29.1"
+//   1.30.0 Changing from one arm mode to another no longer shows "disarmed" in between: the old mode
+//          stays until the exit delay ends; new mode shown as targetMode (web page, MQTT, HomeKit)
+//   1.30.1 Settings, Smart home tab: only the chosen connection's block is shown, also after switching tabs;
+//          MQTT status and zone list update without a refresh; hidden fields can't block Save
+//   1.31.0 Re-read panel configuration: overlay with progress and result
+#define FW_VERSION "1.31.0"

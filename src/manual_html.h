@@ -147,7 +147,7 @@ Your panel keeps protecting the house on its own. Don't rely on Homey, Home Assi
 <li><b>Name on the bridge:</b> leave empty to use the panel's label.</li>
 <li><b>Show:</b> <i>Auto</i> follows the panel: a zone is hidden if it is disabled there, or if the panel gave no information about it (not read yet, or only a factory name such as "Zone 09" on panels whose zone definitions can't be read). <i>Always</i> / <i>Never</i> override it. Hidden zones disappear everywhere (page, display, Homey, MQTT, Home Assistant, HomeKit).</li>
 <li><b>Sensor:</b> contact (door / window) or motion - used by Home Assistant, HomeKit and the Homey app.</li>
-<li><b>Re-read panel configuration</b> reads the labels again (read only).</li>
+<li><b>Re-read panel configuration</b> reads the labels again (read only) and shows the progress. You can hide that window: reading goes on.</li>
 </ul>
 <div class="warn"><b>On panel models the protocol document doesn't list (e.g. product ID 0x1A) the bridge can't read which zones are programmed or their areas</b> - set unused zones to <i>Never</i>, otherwise all 32 are shown. The main page shows your panel's ID.</div></section>
 

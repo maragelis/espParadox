@@ -74,8 +74,8 @@ when they change; live panel events are pushed as they happen.
 | `paradox/status` | `online` / `offline` (last will) |
 | `paradox/area/1/state` | `disarmed` `stay` `sleep` `full` `alarm` |
 | `paradox/area/1/homekit` | `D` `SA` `NA` `AA` `T` (HomeKit current state) |
-| `paradox/area/1/homekit/target` | `D` `SA` `NA` `AA` |
-| `paradox/area/1/json` | every area flag as JSON |
+| `paradox/area/1/homekit/target` | `D` `SA` `NA` `AA`; already the new mode while an exit delay runs |
+| `paradox/area/1/json` | every area flag as JSON (`mode`, `targetMode`, …) |
 | `paradox/zone/3/open` | `true` / `false` (enabled zones only) |
 | `paradox/zone/3/json` | name, open, alarm, bypassed, tamper, low battery, signal… |
 | `paradox/panel/ac_power` | `true` (AC present) / `false` (AC failure) |
@@ -87,6 +87,9 @@ when they change; live panel events are pushed as they happen.
 Commands (if *Allow control over MQTT* is on):
 `paradox/area/1/set` ← `full`/`away`/`AA`, `stay`/`home`/`SA`, `sleep`/`night`/`NA`, `disarm`/`off`/`D`;
 `paradox/zone/3/bypass` ← anything (toggles); `paradox/pgm/2/set` ← `on`/`off`; `paradox/beep`.
+
+When an area changes from one arm mode to another (e.g. full → sleep), the panel runs an exit delay
+in between. `state` and `mode` keep the old mode until it ends; `targetMode` shows the new one.
 
 **Homebridge** (`homebridge-mqttthing`). The HomeKit state codes match mqttthing's defaults:
 

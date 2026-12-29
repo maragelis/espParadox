@@ -249,11 +249,13 @@ void publishDiscovery(bool zonesKnown) {
   }
 }
 
-const char* homekitTarget(const paradox::Partition& a) {
-  if (!a.armed()) return "D";
-  if (a.stayArmed()) return "SA";
-  if (a.sleepArmed()) return "NA";
-  return "AA";
+const char* homekitCode(ArmMode m) {
+  switch (m) {
+    case ArmMode::Stay: return "SA";
+    case ArmMode::Sleep: return "NA";
+    case ArmMode::Full: return "AA";
+    default: return "D";
+  }
 }
 
 void publishState() {
@@ -310,14 +312,15 @@ void publishState() {
     int slot = kAreaBase + i * kAreaSlots;
     String base = "area/" + String(i + 1);
     publishSlot(slot, topic((base + "/state").c_str()), areaState(a));
-    publishSlot(slot + 1, topic((base + "/homekit").c_str()), a.inAlarm() ? "T" : homekitTarget(a));
-    publishSlot(slot + 2, topic((base + "/homekit/target").c_str()), homekitTarget(a));
+    publishSlot(slot + 1, topic((base + "/homekit").c_str()), a.inAlarm() ? "T" : homekitCode(a.mode()));
+    publishSlot(slot + 2, topic((base + "/homekit/target").c_str()), homekitCode(a.target()));
     publishSlot(slot + 3, topic((base + "/ready").c_str()), a.ready() ? "true" : "false");
     JsonDocument d;
     d["name"] = a.label;
     d["state"] = areaState(a);
     d["armed"] = a.armed();
     d["mode"] = a.modeName();
+    d["targetMode"] = a.targetName();
     d["ready"] = a.ready();
     d["alarm"] = a.inAlarm();
     d["fireAlarm"] = a.fireAlarm();

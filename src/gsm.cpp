@@ -126,6 +126,7 @@ String areaText() {
     if (s.length()) s += "\n";
     s += String(a.label) + ": " + a.modeName();
     if (a.inAlarm()) s += " ALARM";
+    else if (a.changing()) s += String(" (exit delay, changing to ") + a.targetName() + ")";
     else if (a.exitDelay()) s += " (exit delay)";
     else if (!a.armed() && !a.ready()) s += ", not ready";
   }
