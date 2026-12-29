@@ -238,6 +238,7 @@ Your panel keeps protecting the house on its own. Don't rely on Homey, Home Assi
 <ul>
 <li>Look at the display - it shows the current IP address (or the access point).</li>
 <li>Try <code>http://paradox.local</code> (with several bridges: the first one), <code>http://paradox-&lt;last IP number&gt;.local</code> (e.g. <code>paradox-84.local</code>), or your router's list of devices.</li>
+<li><b>Windows:</b> open Explorer, <i>Network</i>, and look under <i>Other devices</i> for "Paradox Bridge"; a double-click opens it. The PC must be on the same network, set to <i>Private</i>, with network discovery turned on. You can switch this off in <i>Settings &rarr; Network</i>.</li>
 <li>If you set a second WiFi network, the bridge may be on that one (display: network name in yellow), with another IP address. It goes back to the main network by itself.</li>
 <li>If it can't join your WiFi for 30 seconds (45 with a second network) it opens the <b>ParadoxBridge</b> access point; connect and open <code>http://192.168.4.1</code>.</li>
 <li>After a wrong static IP: reset the settings (above) or join the access point.</li>

@@ -15,7 +15,7 @@ constexpr const char* kKeys[] = {"wifiSsid", "wifiPass", "apSsid",   "apPass",  
                                  "rxPin",    "txPin",    "pcPass",   "labels",   "ntp",
                                  "tz",       "display",  "mqttOn",   "mqttHost", "mqttPort", "mqttUser", "mqttPass",
                                  "mqttBase", "mqttCtl",  "haDisc",   "haPrefix", "otaNet",   "mqttRetZ", "mqttRetP", "staticIp", "ip",       "subnet",   "gateway",  "dns1",     "dns2",     "loginMeth", "userCode", "hkOn",     "hkCode",   "ptPort",   "ipPass",
-                                 "gsmOn", "gsmRx", "gsmTx", "gsmNums", "gsmCall", "gsmArm", "gsmStat", "gsmCtl", "gsmPin", "wifi2Ssid", "wifi2Pass", "ledOn", "ledMode", "ledPin", "ledBri"};
+                                 "gsmOn", "gsmRx", "gsmTx", "gsmNums", "gsmCall", "gsmArm", "gsmStat", "gsmCtl", "gsmPin", "wifi2Ssid", "wifi2Pass", "ledOn", "ledMode", "ledPin", "ledBri", "ssdp"};
 #if CONFIG_IDF_TARGET_ESP32S3
 // Excluded: 0/3/45/46 (strapping), 19/20 (USB), 26-37 (flash + 8 MB PSRAM), 43/44 (USB-UART),
 // 38/48 (RGB LED, depending on the board version).
@@ -68,6 +68,7 @@ void settingsLoad() {
   cfg.apSsid = p.getString("apSsid", AP_SSID);
   cfg.apPassword = p.getString("apPass", AP_PASSWORD);
   cfg.hostname = p.getString("hostname", HOSTNAME);
+  cfg.networkVisible = p.getBool("ssdp", true);
   cfg.staticIp = p.getBool("staticIp", WIFI_STATIC_IP);
   cfg.ip = p.getString("ip", WIFI_IP);
   cfg.subnet = p.getString("subnet", WIFI_SUBNET);
@@ -143,6 +144,7 @@ void settingsSave() {
   p.putString("apSsid", cfg.apSsid);
   p.putString("apPass", cfg.apPassword);
   p.putString("hostname", cfg.hostname);
+  p.putBool("ssdp", cfg.networkVisible);
   p.putBool("staticIp", cfg.staticIp);
   p.putString("ip", cfg.ip);
   p.putString("subnet", cfg.subnet);
@@ -320,6 +322,7 @@ void settingsToJson(JsonObject o) {
   o["apSsid"] = cfg.apSsid;
   o["apPassword"] = cfg.apPassword;
   o["hostname"] = cfg.hostname;
+  o["networkVisible"] = cfg.networkVisible;
   o["staticIp"] = cfg.staticIp;
   o["ip"] = cfg.ip;
   o["subnet"] = cfg.subnet;
@@ -385,6 +388,7 @@ void settingsFromJson(JsonObjectConst o, Settings& s) {
   str("apSsid", s.apSsid);
   str("apPassword", s.apPassword);
   str("hostname", s.hostname);
+  boolean("networkVisible", s.networkVisible);
   boolean("staticIp", s.staticIp);
   str("ip", s.ip);
   str("subnet", s.subnet);

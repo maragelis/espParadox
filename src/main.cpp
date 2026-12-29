@@ -26,6 +26,7 @@
 #include "paradox.h"
 #include "settings.h"
 #include "shortname.h"
+#include "ssdp.h"
 #include "statusled.h"
 #include "version.h"
 #include "zones.h"
@@ -702,6 +703,7 @@ void loop() {
   netLoop();
   passthroughLoop();
   webLoop();
+  ssdpLoop(WiFi.status() == WL_CONNECTED);
   consoleLoop();
   statusLedLoop(panel);
   if (passthroughMode()) {

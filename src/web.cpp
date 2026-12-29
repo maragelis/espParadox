@@ -19,6 +19,7 @@ String memBootLog();  // main.cpp: free memory after each start-up step
 #include "mqtt.h"
 #include "ota.h"
 #include "settings.h"
+#include "ssdp.h"
 #include "shortname.h"
 #include "version.h"
 #include <Update.h>
@@ -101,6 +102,7 @@ void handleGetConfig() {
   d["apSsid"] = cfg.apSsid;
   d["apPasswordSet"] = cfg.apPassword.length() > 0;
   d["hostname"] = cfg.hostname;
+  d["networkVisible"] = cfg.networkVisible;
   d["shortName"] = shortName();
   d["networkName"] = netHostname();  // hostname + "-" + last IP number
   d["staticIp"] = cfg.staticIp;
@@ -223,6 +225,7 @@ void handleSetConfig() {
   n.apSsid = arg("apSsid");
   secret("apPassword", n.apPassword);
   n.hostname = arg("hostname");
+  n.networkVisible = server.arg("networkVisible") == "on";
   n.staticIp = arg("ipMode") == "static";
   n.ip = arg("ip");
   n.subnet = arg("subnet");
@@ -1039,6 +1042,11 @@ void webBegin(paradox::Panel& p) {
     reply(true, "Rebooting.");
     restartAtMs = millis() + 1000;
   });
+  // For Windows Network (see ssdp.h), so without login. Only name, version and address.
+  server.on("/description.xml", HTTP_GET, [] {
+    if (!cfg.networkVisible || WiFi.status() != WL_CONNECTED) return server.send(404, "text/plain", "not found");
+    server.send(200, "text/xml", ssdpDescription(netHostname()));
+  });
   server.onNotFound([] {
     if (foreignHost()) return toSetupPage();
     server.send(404, "text/plain", "not found");
@@ -1048,5 +1056,8 @@ void webBegin(paradox::Panel& p) {
 
 void webLoop() {
   server.handleClient();
-  if (restartAtMs && (int32_t)(millis() - restartAtMs) >= 0) ESP.restart();
+  if (restartAtMs && (int32_t)(millis() - restartAtMs) >= 0) {
+    if (!cfg.networkVisible) ssdpBye();  // just switched off: Windows removes the icon at once
+    ESP.restart();
+  }
 }

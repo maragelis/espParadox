@@ -53,6 +53,7 @@ press the BOOT button (GPIO0) and hold it for 10 seconds. Pressing it later does
 
 - **Display**: right button (GPIO35) cycles pages: connection → zones → events (→ HomeKit setup QR code + code while HomeKit is enabled).
   Left button (GPIO0) turns the backlight on or off.
+- **Windows Network**: the bridge appears in Explorer under *Network, Other devices* (UPnP/SSDP, can be switched off)
 - **Web UI**: `http://paradox-<last IP number>.local/` (e.g. `paradox-84.local`; the IP suffix keeps two bridges apart), `http://paradox.local/` (the first bridge on the network), the station IP, or `http://192.168.4.1/`
   on the `ParadoxBridge` access point. Arm, disarm, bypass, PGM on/off, beep, and
   sync the panel clock.

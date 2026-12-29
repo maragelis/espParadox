@@ -86,4 +86,5 @@
 //   1.32.1 PGM on / off state also on the SP4000 (firmware 5.32)
 //   1.32.2 Settings, Zones: re-read and reset buttons at the top
 //   1.33.0 Main page: modules (no contact, tamper, AC loss, low battery, signal) below the troubles
-#define FW_VERSION "1.33.0"
+//   1.34.0 The bridge shows up in Windows Explorer under Network (UPnP / SSDP); can be switched off
+#define FW_VERSION "1.34.0"

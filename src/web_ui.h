@@ -185,6 +185,8 @@ dialog ul{list-style:none;padding:0;margin:12px 0}dialog li{padding:3px 0;color:
  </div>
  <label>Hostname<span style="display:flex;align-items:center;gap:4px"><input name="hostname" maxlength="32" pattern="[A-Za-z0-9-]+" required><b class="netSfx"></b></span></label>
  <div class="hint">The last number of the IP address is added, so two bridges never clash: reach this one at <b id="netName">http://&lt;hostname&gt;-&lt;last IP number&gt;.local</b><span id="netShort"></span></div>
+ <label>Show in Windows Network<input name="networkVisible" type="checkbox"></label>
+ <div class="hint">Windows lists the bridge in Explorer under Network, Other devices; a double-click opens this website. Everyone on your network can see its name, version and address (nothing about the alarm). The PC needs a <i>Private</i> network with network discovery turned on.</div>
 </fieldset>
 <fieldset data-tab="network"><legend>Second WiFi network (backup)</legend>
  <label>Network name (SSID)<input name="wifi2Ssid" maxlength="32" list="ssids" placeholder="empty = none"></label>
@@ -441,7 +443,7 @@ async function load(){
  f.ip150Password.placeholder=c.ip150PasswordSet?'•••••• (unchanged)':'';
  f.integration.value=integrationSaved=c.integration;integrationBoxes();loadHomekit();
  f.mqttHost.value=c.mqttHost;f.mqttPort.value=c.mqttPort;f.mqttUser.value=c.mqttUser;
- f.mqttBase.value=c.mqttBase;f.haDiscovery.checked=c.haDiscovery;f.haPrefix.value=c.haPrefix;f.mqttAllowControl.checked=c.mqttAllowControl;f.mqttRetainZones.checked=c.mqttRetainZones;f.mqttRetainPanel.checked=c.mqttRetainPanel;f.otaNetwork.checked=c.otaNetwork;
+ f.mqttBase.value=c.mqttBase;f.haDiscovery.checked=c.haDiscovery;f.networkVisible.checked=c.networkVisible;f.haPrefix.value=c.haPrefix;f.mqttAllowControl.checked=c.mqttAllowControl;f.mqttRetainZones.checked=c.mqttRetainZones;f.mqttRetainPanel.checked=c.mqttRetainPanel;f.otaNetwork.checked=c.otaNetwork;
  f.mqttPassword.placeholder=c.mqttPasswordSet?'•••••• (unchanged)':'none';
  document.getElementById('mqttState').textContent='Status: '+c.mqttStatus;
  opts(f.rxPin,pinCfg[c.displayEnabled?'display':'generic'].rx,c.rxPin);opts(f.txPin,pinCfg[c.displayEnabled?'display':'generic'].tx,c.txPin);
