@@ -72,4 +72,6 @@
 //   1.28.1 Status LED: separate on/off checkbox
 //   1.29.0 Zones the panel gave no information about are hidden (Auto); Auto shows named zones on
 //          panels without readable zone definitions
-#define FW_VERSION "1.29.0"
+//   1.29.1 Live panel events were ignored while logged in (message type 0xE1 / 0xE2 instead of 0xE0):
+//          event list, MQTT events and SMS alerts work now
+#define FW_VERSION "1.29.1"

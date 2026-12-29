@@ -50,7 +50,7 @@ struct FakePanel {  // runs in the driver's thread
     if (events < 2000 && millis() - lastEvent >= 20) {  // numbered live events: 50 per second
       lastEvent = millis();
       uint8_t e[37] = {0};
-      e[0] = 0xE0; e[1] = 20; e[2] = 26; e[7] = 36; e[8] = events & 0xFF; e[9] = events >> 8;
+      e[0] = 0xE0 | (events & 7); e[1] = 20; e[2] = 26; e[7] = 36; e[8] = events & 0xFF; e[9] = events >> 8;
       events++;
       send(e);
     }
