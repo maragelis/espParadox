@@ -66,4 +66,6 @@
 //          restoring a backup from another board type keeps this board's pins
 //   1.26.0 First set-up page: joining ParadoxBridge opens a page with only the WiFi settings
 //          (captive portal, no login until the bridge has joined a network)
-#define FW_VERSION "1.26.0"
+//   1.27.0 Set-up page tries the network before saving it (no reboot) and shows the bridge's new
+//          address; also reachable as http://paradox.local (first bridge on the network)
+#define FW_VERSION "1.27.0"

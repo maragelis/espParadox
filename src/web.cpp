@@ -19,6 +19,7 @@ String memBootLog();  // main.cpp: free memory after each start-up step
 #include "mqtt.h"
 #include "ota.h"
 #include "settings.h"
+#include "shortname.h"
 #include "version.h"
 #include <Update.h>
 #include "manual_html.h"
@@ -99,6 +100,7 @@ void handleGetConfig() {
   d["apSsid"] = cfg.apSsid;
   d["apPasswordSet"] = cfg.apPassword.length() > 0;
   d["hostname"] = cfg.hostname;
+  d["shortName"] = shortName();
   d["networkName"] = netHostname();  // hostname + "-" + last IP number
   d["staticIp"] = cfg.staticIp;
   d["ip"] = cfg.ip;
@@ -460,14 +462,15 @@ void handleScan() {
 }
 
 // ---- First set-up page (captive portal) --------------------------------------
-// On the bridge's own access point only. Without login only during first set-up
-// (netSetupMode); afterwards the page just points to the settings behind the login.
+// On the bridge's own access point only. Without login only until a network is saved
+// (see netSetup()); afterwards the page just points to the settings behind the login.
 
 String setupScan;           // network list made at start-up
 bool setupSkipped = false;  // "Continue without WiFi" (until the next reboot)
 
 bool viaAp() { return server.client().localIP() == WiFi.softAPIP(); }
-bool setupOpen() { return viaAp() && netSetupMode(); }
+bool setupOpen() { return viaAp() && netSetup().state == SetupState::Open; }
+bool setupRunning() { return viaAp() && netSetup().state != SetupState::Locked; }
 
 void toSetupPage() {
   server.sendHeader("Location", "http://" + WiFi.softAPIP().toString() + "/setup");
@@ -495,8 +498,20 @@ void handleSetupPage() {
 void handleSetupInfo() {
   if (!viaAp()) return reply(false, "Only on the bridge's own access point");
   JsonDocument d;
-  d["open"] = setupOpen();
-  d["retry"] = cfg.wifiSsid.length() > 0;
+  NetSetup st = netSetup();
+  d["state"] = st.state == SetupState::Open      ? "open"
+               : st.state == SetupState::Joining ? "joining"
+               : st.state == SetupState::Joined  ? "joined"
+                                                 : "locked";
+  if (st.state != SetupState::Locked) {
+    d["ssid"] = st.ssid;
+    d["error"] = st.error;
+  }
+  if (st.state == SetupState::Joined && WiFi.status() == WL_CONNECTED) {
+    d["ip"] = WiFi.localIP().toString();
+    d["name"] = netHostname() + ".local";
+    d["shortName"] = shortName();
+  }
   d["hostname"] = cfg.hostname;
   d["ap"] = cfg.apSsid;
   String s;
@@ -518,9 +533,8 @@ void handleSetupSave() {
   n.wifiPassword = server.arg("password");
   if (n.wifiSsid.isEmpty()) return reply(false, "Enter the network name");
   if (const char* err = settingsValidate(n)) return reply(false, err);
-  netSetupSaved();
-  reply(true, "Saved. Rebooting.");
-  applySettings(n, "WiFi saved from the set-up page");
+  reply(true, "Joining");
+  netSetupJoin(n.wifiSsid, n.wifiPassword);  // saved once it works
 }
 
 }  // namespace
@@ -783,7 +797,7 @@ void webBegin(paradox::Panel& p) {
   if (cfg.wifiSsid.isEmpty()) setupScan = scanJson();  // before anyone joins: a scan disturbs the access point
   server.on("/", HTTP_GET, [] {
     if (server.hasArg("nowifi")) setupSkipped = true;
-    if (foreignHost() || (setupOpen() && !setupSkipped)) return toSetupPage();
+    if (foreignHost() || (setupRunning() && !setupSkipped)) return toSetupPage();
     if (!auth()) return;
     server.send_P(200, "text/html", kIndexHtml);
   });

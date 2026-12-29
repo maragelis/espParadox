@@ -26,9 +26,17 @@ String netHostname();
 String netSuffix();                         // "-84" (empty until the IP number is known)
 String netWithSuffix(const String& base);   // base + suffix (not doubled), e.g. MQTT base topic
 
-// First set-up: no WiFi network entered yet, or the one from the set-up page was never joined.
-bool netSetupMode();
-void netSetupSaved();  // the set-up page saved a network: stay in set-up mode until it is joined
+// First set-up from the page on the bridge's own access point (no WiFi network saved yet):
+// the network is tried first and only saved when the bridge got an address. The access point
+// then stays open for 2 more minutes so the page can show that address.
+enum class SetupState { Locked, Open, Joining, Joined };  // Locked: a network is already saved
+struct NetSetup {
+  SetupState state;
+  String ssid;   // network being tried / joined
+  String error;  // why the last try failed
+};
+NetSetup netSetup();
+void netSetupJoin(const String& ssid, const String& password);
 
 void netBegin();
 void netLoop();

@@ -114,9 +114,11 @@ see `=== Paradox serial bridge v… ===`.
 
 1. On a phone or laptop, join the bridge's own WiFi: **`ParadoxBridge`**, password **`paradox123`**.
 2. The WiFi set-up page opens by itself. If it doesn't, open **http://192.168.4.1**.
-3. Choose your WiFi, enter its password and press **Connect**. If `ParadoxBridge` comes back after
-   a minute, the password was wrong: join it again and retry.
-4. The bridge reboots and joins your network. Find its new address:
+3. Choose your WiFi, enter its password and press **Connect**. If the password is wrong, the page
+   says so and you can try again.
+4. The bridge joins your network and the page shows its new address. Connect your phone to your
+   own WiFi again and open it. Missed the address?
+   - Try **http://paradox.local** (with several bridges, this is the first one).
    - **T-Display:** the screen shows it.
    - **Any board:** try **http://paradox-&lt;last number of its IP&gt;.local**, e.g.
      `paradox-84.local` at 192.168.2.84. Or look in your router's device list.

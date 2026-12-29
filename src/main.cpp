@@ -25,6 +25,7 @@
 #include "net.h"
 #include "paradox.h"
 #include "settings.h"
+#include "shortname.h"
 #include "version.h"
 #include "zones.h"
 #include "web.h"
@@ -61,21 +62,6 @@ static constexpr int kReturnRssi = -75;  // go back to the main network from thi
 
 static bool staConfigured() { return cfg.wifiSsid.length() > 0; }
 static const String& targetSsid() { return picker.onSecond() ? cfg.wifi2Ssid : cfg.wifiSsid; }
-
-// First set-up (captive portal). The flag is only set by the set-up page and cleared by the
-// first successful join, so losing WiFi later never opens the page without a login.
-static bool setupPending = false;
-
-static void saveSetupPending(bool on) {
-  setupPending = on;
-  Preferences p;
-  p.begin("net", false);
-  p.putBool("setup", on);
-  p.end();
-}
-
-bool netSetupMode() { return !staConfigured() || setupPending; }
-void netSetupSaved() { saveSetupPending(true); }
 
 // While the access point is open every DNS name leads to the bridge: phones then show its page.
 static WiFiUDP dnsUdp;
@@ -133,6 +119,7 @@ static void loadHostOctet() {
 }
 
 static void startMdns() {
+  shortNameRelease();
   if (!MDNS.begin(hostName.c_str())) return;
   MDNS.addService("http", "tcp", 80);
   // Dedicated service so apps (Homey, ...) can find the bridge: _paradox._tcp
@@ -162,6 +149,7 @@ static void checkHostOctet() {
     return;
   }
   hostName = makeHostname(octet);  // also moves the MQTT base topic suffix
+  shortNameRelease();
   MDNS.end();
   startMdns();
   Serial.printf("[wifi] network name now %s.local\n", hostName.c_str());
@@ -205,21 +193,97 @@ static void startAp() {
                 WiFi.softAPIP().toString().c_str());
 }
 
-void netBegin() {
-  {
-    Preferences p;
-    p.begin("net", true);
-    setupPending = p.getBool("setup", false);
-    p.end();
+// ---- first set-up (captive portal page) ----
+
+static constexpr uint32_t kTryMs = 25000;       // time to join
+static constexpr uint32_t kHoldMs = 2 * 60000;  // access point stays open after joining
+static bool trying = false, tryStarted = false, setupJoined = false;
+static uint32_t tryMs = 0, tryBeginMs = 0, joinedMs = 0;
+static String trySsid, tryPassword, setupError;
+// Written by the WiFi event task.
+static volatile uint8_t staReason = 0, staBadPassword = 0;
+static volatile bool staDropped = false;
+
+static bool setupHold() { return setupJoined && millis() - joinedMs < kHoldMs; }
+
+NetSetup netSetup() {
+  SetupState s = trying ? SetupState::Joining : setupHold() ? SetupState::Joined
+                 : staConfigured() ? SetupState::Locked : SetupState::Open;
+  return {s, trySsid, setupError};
+}
+
+void netSetupJoin(const String& ssid, const String& password) {
+  if (trying || staConfigured()) return;
+  trySsid = ssid;
+  tryPassword = password;
+  setupError = "";
+  tryMs = millis();
+  tryStarted = false;
+  trying = true;
+}
+
+static void tryBegin() {
+  staDropped = false;
+  tryBeginMs = millis();
+  WiFi.begin(trySsid.c_str(), tryPassword.c_str());
+}
+
+static void setupLoop() {
+  if (!trying) return;
+  uint32_t now = millis();
+  if (!tryStarted) {
+    if (now - tryMs < 700) return;  // let the page get its answer: joining can move the access point
+    Serial.printf("[wifi] set-up page: trying '%s'\n", trySsid.c_str());
+    tryStarted = true;
+    staReason = staBadPassword = 0;
+    WiFi.mode(WIFI_AP_STA);
+    WiFi.setSleep(false);
+    WiFi.setAutoReconnect(false);  // the retries are made here
+    tryBegin();
+    return;
   }
+  if (WiFi.status() == WL_CONNECTED && WiFi.SSID() == trySsid) {
+    {
+      AlarmLock lock;
+      cfg.wifiSsid = trySsid;
+      cfg.wifiPassword = tryPassword;
+    }
+    settingsSave();
+    tryPassword = "";
+    trying = false;
+    setupJoined = true;
+    joinedMs = now;
+    WiFi.setAutoReconnect(true);
+    picker.begin(now, cfg.wifi2Ssid.length() > 0);
+    Serial.println("[wifi] network saved");
+    return;
+  }
+  if (staBadPassword >= 3 || now - tryMs > kTryMs) {
+    setupError = staBadPassword       ? "The bridge could not log in to this network. The password is probably wrong."
+                 : staReason == 201   ? "The bridge can't find this network. Is it in range, and 2.4 GHz?"
+                                      : "The bridge could not join this network. Try again, or move it closer to the router.";
+    Serial.printf("[wifi] set-up page: could not join (reason %u)\n", staReason);
+    trying = false;
+    tryPassword = "";
+    WiFi.disconnect(false, false);
+    return;
+  }
+  if (staDropped && now - tryBeginMs > 1500) tryBegin();
+}
+
+void netBegin() {
   loadHostOctet();
   WiFi.setHostname(hostName.c_str());
   Serial.printf("[wifi] network name %s.local\n", hostName.c_str());
-  if (staConfigured()) {
+  {
     // Log why the station drops / fails to join (reason codes: esp_wifi_types.h,
     // e.g. 2 auth expired, 15 wrong password / handshake timeout, 201 network not found).
     WiFi.onEvent(
         [](WiFiEvent_t, WiFiEventInfo_t info) {
+          uint8_t r = info.wifi_sta_disconnected.reason;
+          staReason = r;
+          if (r == 2 || r == 15 || r == 202 || r == 204) staBadPassword = staBadPassword + 1;
+          staDropped = true;
           static uint32_t lastLog = 0;
           if (millis() - lastLog > 5000) {
             lastLog = millis();
@@ -227,6 +291,8 @@ void netBegin() {
           }
         },
         ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+  }
+  if (staConfigured()) {
     WiFi.mode(WIFI_STA);
     WiFi.setSleep(false);  // more reliable joins / lower latency
     WiFi.setAutoReconnect(true);
@@ -241,6 +307,7 @@ void netBegin() {
 
 void netLoop() {
   if (apActive) captiveDnsLoop();
+  setupLoop();
   if (!staConfigured()) return;
   static bool wasConnected = false;
   static bool scanning = false;
@@ -250,11 +317,10 @@ void netLoop() {
   if (connected) {
     if (!wasConnected) {
       Serial.printf("[wifi] connected to '%s', IP %s\n", targetSsid().c_str(), WiFi.localIP().toString().c_str());
-      if (setupPending) saveSetupPending(false);
       checkHostOctet();
       if (millis() < 60000) memStep("wifi connected");
     }
-    if (apActive) {
+    if (apActive && !setupHold()) {
       dnsUdp.stop();
       WiFi.softAPdisconnect(true);
       WiFi.mode(WIFI_STA);
@@ -262,6 +328,7 @@ void netLoop() {
     }
   }
   wasConnected = connected;
+  shortNameLoop(connected, cfg.hostname, hostName);
 
   auto rejoin = [] {
     WiFi.disconnect(false, false);

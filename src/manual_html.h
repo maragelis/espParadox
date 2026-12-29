@@ -93,7 +93,7 @@ Your panel keeps protecting the house on its own. Don't rely on Homey, Home Assi
 <ol>
 <li>Power the bridge. If it doesn't know a WiFi network (or can't join it for 30 seconds) it opens its own WiFi: <b>ParadoxBridge</b> (factory password <code>paradox123</code>).</li>
 <li>Join it with your phone or computer. The WiFi set-up page opens by itself (otherwise open <code>http://192.168.4.1</code>). Choose your WiFi, enter its password and press <b>Connect</b>. No login is needed until the bridge has joined a network for the first time.</li>
-<li>The bridge reboots and joins your network; the display shows its new address. Log in there with <code>admin</code> / <code>changeme</code>. If <b>ParadoxBridge</b> comes back, the WiFi password was wrong: join it and try again. It's also reachable as <code>http://paradox-&lt;last number of its IP&gt;.local</code> (e.g. <code>paradox-84.local</code> at 192.168.2.84), so two bridges on one network never clash.</li>
+<li>The bridge joins your network and the page shows its new address (the display does too). Connect your phone to your own WiFi again and open that address, or <code>http://paradox.local</code>. Log in there with <code>admin</code> / <code>changeme</code>. If the password is wrong, the page says so and you can try again. It's also reachable as <code>http://paradox-&lt;last number of its IP&gt;.local</code> (e.g. <code>paradox-84.local</code> at 192.168.2.84), so two bridges on one network never clash.</li>
 <li><i>Settings &rarr; Security</i>: change the password.</li>
 <li><i>Settings &rarr; Panel</i>: choose the login method (next section) and Save.</li>
 <li><i>System &rarr; Backup</i>: download a backup once everything works.</li>
@@ -236,7 +236,7 @@ Your panel keeps protecting the house on its own. Don't rely on Homey, Home Assi
 <h3>Can't find the bridge on the network</h3>
 <ul>
 <li>Look at the display - it shows the current IP address (or the access point).</li>
-<li>Try <code>http://paradox-&lt;last IP number&gt;.local</code> (e.g. <code>paradox-84.local</code>), or your router's list of devices.</li>
+<li>Try <code>http://paradox.local</code> (with several bridges: the first one), <code>http://paradox-&lt;last IP number&gt;.local</code> (e.g. <code>paradox-84.local</code>), or your router's list of devices.</li>
 <li>If you set a second WiFi network, the bridge may be on that one (display: network name in yellow), with another IP address. It goes back to the main network by itself.</li>
 <li>If it can't join your WiFi for 30 seconds (45 with a second network) it opens the <b>ParadoxBridge</b> access point; connect and open <code>http://192.168.4.1</code>.</li>
 <li>After a wrong static IP: reset the settings (above) or join the access point.</li>

@@ -174,7 +174,7 @@ button.primary{background:var(--info);border-color:var(--info);color:#fff}button
   <br><span id="ipNow"></span><br>If the bridge becomes unreachable after a wrong address: restart it, then within 5 s press its BOOT button and hold 10 s to reset the settings, or connect to its ParadoxBridge access point.</div>
  </div>
  <label>Hostname<span style="display:flex;align-items:center;gap:4px"><input name="hostname" maxlength="32" pattern="[A-Za-z0-9-]+" required><b class="netSfx"></b></span></label>
- <div class="hint">The last number of the IP address is added, so two bridges never clash: reach this one at <b id="netName">http://&lt;hostname&gt;-&lt;last IP number&gt;.local</b></div>
+ <div class="hint">The last number of the IP address is added, so two bridges never clash: reach this one at <b id="netName">http://&lt;hostname&gt;-&lt;last IP number&gt;.local</b><span id="netShort"></span></div>
 </fieldset>
 <fieldset data-tab="network"><legend>Second WiFi network (backup)</legend>
  <label>Network name (SSID)<input name="wifi2Ssid" maxlength="32" list="ssids" placeholder="empty = none"></label>
@@ -391,6 +391,7 @@ async function load(){
  for(const k of ['ip','subnet','gateway','dns1','dns2'])f[k].value=c[k]||'';
  if(!f.subnet.value)f.subnet.value='255.255.255.0';
  if(c.networkName)document.getElementById("netName").textContent="http://"+c.networkName+".local";
+ document.getElementById("netShort").textContent=c.shortName?" or http://"+c.shortName:"";
  document.querySelectorAll(".netSfx").forEach(e=>e.textContent=c.netSuffix||"");
  document.getElementById("mqttTopic").textContent=c.mqttTopic||c.mqttBase;
  ipCur=c.current;document.getElementById('ipNow').textContent=c.current.connected?('Now: '+c.current.ip+' / '+c.current.subnet+', gateway '+c.current.gateway+', DNS '+c.current.dns1):'';
@@ -640,7 +641,6 @@ button:disabled{opacity:.6}#msg{color:var(--bad);font-weight:600}#msg:empty{disp
 <h1>Paradox Bridge</h1>
 <div id="setup" hidden>
 <p>Connect the bridge to your WiFi.</p>
-<p id="retry" class="mute" hidden>It could not join the network you entered. Check the name and password.</p>
 <form id="f">
 <label>WiFi network<select id="list"><option value="">Searching...</option></select></label>
 <label id="other" hidden>Network name<input type="text" id="ssid" maxlength="32" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off"></label>
@@ -652,22 +652,47 @@ button:disabled{opacity:.6}#msg{color:var(--bad);font-weight:600}#msg:empty{disp
 <p class="mute">Only 2.4 GHz networks are listed. <a href="#" id="again">Search again</a></p>
 <p class="mute"><a href="/?nowifi=1">Continue without WiFi</a> (needs the web login)</p>
 </div>
+<div id="joining" class="card" hidden>
+<p><b>Joining <span class="ssid"></span>...</b></p><p class="mute">This takes up to 30 seconds. Stay on this page.</p>
+</div>
+<div id="lost" class="card" hidden>
+<p><b>This phone or computer has left the bridge's WiFi.</b> That can happen when the bridge joins your network.</p>
+<p>Connect to <b class="ssid"></b> and open <a class="short"></a>.</p>
+<p class="mute">If that doesn't work, join <span class="ap"></span> again: this page then shows the result.</p>
+</div>
 <div id="done" class="card" hidden>
-<p><b>Saved. The bridge restarts and joins <span id="name"></span>.</b></p>
+<p><b>The bridge is connected to <span class="ssid"></span>.</b></p>
+<p>Its address: <a id="ip" style="font-size:19px;font-weight:600"></a></p>
+<p id="names" class="mute"></p>
 <ol style="padding-left:20px;margin:10px 0">
-<li>Connect this phone or computer to the same WiFi.</li>
-<li>Open <b>http://<span id="host"></span>-&lt;number&gt;.local</b>, where the number is the last part of the bridge's IP address (see your router's device list, or the bridge's screen).</li>
-<li>Log in and change the web password under Settings, Security.</li>
+<li>Connect this phone or computer to <b class="ssid"></b>.</li>
+<li>Open the address above. Write it down or take a screenshot.</li>
+<li>Log in (factory: admin / changeme) and change the web password under Settings, Security.</li>
 </ol>
-<p class="mute">If the <span id="ap"></span> network is back after a minute, the password was probably wrong: join it again.</p>
+<p class="mute"><span class="ap"></span> closes in about 2 minutes.</p>
 </div>
 <div id="locked" class="card" hidden>
 <p><b>The bridge can't join its WiFi network right now.</b> It keeps trying.</p>
 <p>To change the WiFi settings, open <a href="/settings#network">http://192.168.4.1/settings</a> in your browser and log in.</p>
 </div>
+<div class="card" id="find">
+<p><b>How to find the bridge later</b></p>
+<p class="mute">Your phone or computer must be on the same WiFi / network as the bridge.</p>
+<ul style="padding-left:20px;margin:8px 0">
+<li>Open <a class="short"></a> in a browser. With several bridges, this is the first one.</li>
+<li>Or <b>http://<span class="host"></span>-&lt;number&gt;.local</b>, where the number is the last part of its IP address: 192.168.1.<b>84</b> is <span class="host"></span>-84.local.</li>
+<li>Or look in your router's list of devices for <b class="host"></b>, and open its IP address.</li>
+<li>Bridges with a screen show the address on it.</li>
+<li>If the bridge can't join your WiFi, <b class="ap"></b> appears again. Join it and open http://192.168.4.1.</li>
+</ul>
+<p class="mute">Tip: reserve the bridge's address in your router, so it never changes.</p>
+</div>
 </main><script>
 const $=i=>document.getElementById(i),err=t=>{$('msg').textContent=t};
-let nets=[];
+let nets=[],last='',poll=null,misses=0;
+const all=(c,t)=>document.querySelectorAll('.'+c).forEach(e=>e.textContent=t);
+const view=v=>['setup','joining','lost','done','locked'].forEach(i=>{$(i).hidden=i!==v});
+const link=(e,h)=>{e.textContent='http://'+h;e.href='http://'+h};
 const pick=()=>{$('other').hidden=$('list').value!=='*'};
 $('list').onchange=pick;
 $('show').onchange=()=>{$('pw').type=$('show').checked?'text':'password'};
@@ -676,6 +701,7 @@ async function scan(fresh){
  try{nets=await (await fetch('/api/setup/scan'+(fresh?'?fresh=1':''))).json()}catch(e){nets=[]}
  nets.sort((a,b)=>b.rssi-a.rssi);
  $('list').replaceChildren(...nets.map((n,i)=>new Option(n.ssid+(n.open?' (open)':'')+(n.rssi<-80?' - weak signal':''),String(i))),new Option('Other network...','*'));
+ const i=nets.findIndex(n=>n.ssid===last);if(i>=0)$('list').value=String(i);
  pick();
 }
 $('again').onclick=e=>{e.preventDefault();scan(true)};
@@ -689,11 +715,33 @@ $('f').onsubmit=async e=>{
  $('go').disabled=true;
  try{const j=await (await fetch('/api/setup',{method:'POST',body:new URLSearchParams({ssid,password:n&&n.open?'':pw})})).json();
   if(!j.ok){err(j.message);$('go').disabled=false;return}
-  $('name').textContent=ssid;$('setup').hidden=true;$('done').hidden=false;
- }catch(x){err('No answer from the bridge. Check that you are still on its WiFi and try again.');$('go').disabled=false}
+  all('ssid',ssid);view('joining');watch();
+ }catch(x){err('No answer from the bridge. Check that you are still on its WiFi and try again.')}
+ $('go').disabled=false;
 };
-fetch('/api/setup').then(r=>r.json()).then(s=>{
- $('host').textContent=s.hostname;$('ap').textContent=s.ap;
- if(!s.open){$('locked').hidden=false;return}
- $('setup').hidden=false;$('retry').hidden=!s.retry;scan(false)});
+function show(s){
+ all('ap',s.ap);all('host',s.hostname);document.querySelectorAll('.short').forEach(e=>link(e,s.hostname+'.local'));
+ if(s.ssid){last=s.ssid;all('ssid',s.ssid)}
+ if(s.state==='joined'&&s.ip){
+  link($('ip'),s.ip);
+  $('names').textContent='Also: http://'+s.name+(s.shortName?' or http://'+s.shortName:'');
+  view('done');return !!s.shortName}
+ if(s.state==='joining'||s.state==='joined'){view('joining');return false}
+ if(s.state==='locked'){view('locked');return true}
+ view('setup');err(s.error||'');scan(false);return true;
+}
+async function info(){
+ const c=new AbortController(),t=setTimeout(()=>c.abort(),3000);
+ try{return await (await fetch('/api/setup',{signal:c.signal})).json()}finally{clearTimeout(t)}
+}
+// Follows the join. Joining can move the bridge's WiFi to another channel: the phone may drop off.
+function watch(){
+ if(poll)return;misses=0;
+ const step=async()=>{let end=false;
+  try{const s=await info();misses=0;end=show(s)}
+  catch(e){if(++misses>=4&&$('done').hidden)view('lost')}
+  poll=end?null:setTimeout(step,1500)};
+ poll=setTimeout(step,1500);
+}
+info().then(s=>{if(!show(s))watch()}).catch(()=>{view('setup');scan(false)});
 </script></body></html>)HTML";
