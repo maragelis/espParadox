@@ -1,4 +1,4 @@
-# Builds both firmware versions and publishes the browser installer (ESP Web Tools)
+# Builds the firmware for each board and publishes the browser installer (ESP Web Tools)
 # on GitHub Pages: https://maragelis.github.io/espParadox/
 # One-time set-up: repository Settings -> Pages -> Source: "GitHub Actions".
 name: Firmware + web installer
@@ -30,13 +30,13 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ~/.platformio
-          key: pio-${{ runner.os }}-${{ hashFiles('platformio.ini') }}
+          key: pio-${{ runner.os }}-${{ hashFiles('platformio.ini', '.github/workflows/web-installer.yml') }}
 
       - name: Install PlatformIO
         run: pip install platformio
 
       - name: Build firmware
-        run: pio run -e ttgo-t-display -e esp32-generic
+        run: pio run -e ttgo-t-display -e esp32-generic -e esp32-s3
 
       - name: Assemble installer site
         run: |
@@ -45,7 +45,7 @@ jobs:
           BOOT_APP0=~/.platformio/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin
           mkdir -p site
           sed "s/@VERSION@/$VERSION/g" webinstaller/index.html > site/index.html
-          for env in ttgo-t-display esp32-generic; do
+          for env in ttgo-t-display esp32-generic esp32-s3; do
             mkdir -p site/$env
             cp .pio/build/$env/bootloader.bin .pio/build/$env/partitions.bin .pio/build/$env/firmware.bin site/$env/
             cp $BOOT_APP0 site/$env/

@@ -29,7 +29,7 @@ panel from the web page, Home Assistant (MQTT), Apple HomeKit or Homey.
 
 | Item | Notes |
 |---|---|
-| **ESP32 board** with 4 MB flash | A **LilyGO TTGO T-Display** shows status on its screen. Any other ESP32 dev board works too, without the screen. |
+| **ESP32 board** with 4 MB flash | A **LilyGO TTGO T-Display** shows status on its screen. Any other ESP32 dev board works too, without the screen, and so does an **ESP32-S3 N16R8** (16 MB flash). |
 | USB cable | Data cable, not charge-only. |
 | Paradox **SP** or **MG** panel | Uses the panel's 4-pin **serial** connector. |
 | 2 resistors: **1 kΩ** and **2 kΩ** | Voltage divider for the panel's 5 V TX line. **Required**: the ESP32 is not 5 V tolerant. |
@@ -44,7 +44,7 @@ You also need the panel's **PC password** (section **[911]**, factory `0000`) **
 
 > **Easiest: the web installer.** Open **https://maragelis.github.io/espParadox/** in **Chrome or
 > Edge** on a computer. Plug in the board, choose it and press **Install**. That's all: no tools,
-> no code. Then continue with [step 5](#5-first-set-up-wifi-and-password).
+> no code. (ESP32-S3 with two USB sockets: use the one marked UART or COM.) Then continue with [step 5](#5-first-set-up-wifi-and-password).
 > Steps 2–4 below are only needed if you want to build the firmware yourself.
 
 The firmware is built with **PlatformIO**. Pick one of these:

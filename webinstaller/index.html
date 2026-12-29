@@ -42,7 +42,9 @@ footer{color:var(--mute);font-size:13px;margin-top:24px}
     <label><input type="radio" name="board" value="ttgo-t-display" checked>
       <div><b>LilyGO TTGO T-Display</b><span>Shows status, zones, events and the HomeKit code on its screen.</span></div></label>
     <label><input type="radio" name="board" value="esp32-generic">
-      <div><b>Any other ESP32 board</b><span>Same features without a screen (ESP32 with 4 MB flash).</span></div></label>
+      <div><b>Any other ESP32 board</b><span>Same features without a screen. For the original ESP32 with 4 MB flash, not the S2, S3, C3, C5 or C6.</span></div></label>
+    <label><input type="radio" name="board" value="esp32-s3">
+      <div><b>ESP32-S3 N16R8</b><span>16 MB flash and 8 MB PSRAM. No screen; the RGB LED shows the status. If the board has two USB sockets, use the one marked <i>UART</i> or <i>COM</i>.</span></div></label>
   </div>
 
   <h2>2. Connect and install</h2>
@@ -59,9 +61,10 @@ footer{color:var(--mute);font-size:13px;margin-top:24px}
   <h2>Good to know</h2>
   <ol>
     <li><b>Updating an existing bridge?</b> Leave <i>Erase device</i> unticked and your settings are kept. Tick it for a completely fresh start.</li>
-    <li><b>Port not listed?</b> Install the USB driver for the board's chip (<a href="https://www.silabs.com/developers/usb-to-uart-bridge-vcp-drivers">CP210x</a> or <a href="https://www.wch-ic.com/downloads/CH341SER_EXE.html">CH340/CH9102</a>), then reload this page.</li>
+    <li><b>Port not listed?</b> Install the USB driver for the board's chip (<a href="https://www.silabs.com/developers/usb-to-uart-bridge-vcp-drivers">CP210x</a> or <a href="https://www.wch-ic.com/downloads/CH341SER_EXE.html">CH340/CH9102</a>; for a CH343, <a href="https://www.wch-ic.com/downloads/CH343SER_EXE.html">this one</a>), then reload this page.</li>
     <li><b>"Failed to connect"?</b> Hold the board's <b>BOOT</b> button, tap <b>EN/RST</b>, release BOOT, and press Install again.</li>
-    <li><b>After installing:</b> join the WiFi <code>ParadoxBridge</code> (password <code>paradox123</code>), open <code>http://192.168.4.1</code>, log in with <code>admin</code> / <code>changeme</code>, set up your WiFi and <b>change the password</b>.</li>
+    <li><b>After installing:</b> join the WiFi <code>ParadoxBridge</code> (password <code>paradox123</code>). The WiFi set-up page opens by itself; if not, open <code>http://192.168.4.1</code>. Choose your WiFi, and the page shows the bridge's new address.</li>
+    <li><b>Then</b> go back to your own WiFi, open that address or <code>http://paradox.local</code>, log in with <code>admin</code> / <code>changeme</code> and <b>change the password</b>.</li>
     <li><b>Later updates</b> also work over WiFi: download <a id="fwlink" href="ttgo-t-display/firmware.bin">firmware.bin</a> for your board and upload it on the bridge's <i>Settings → System → Firmware update</i>.</li>
   </ol>
 </div>
