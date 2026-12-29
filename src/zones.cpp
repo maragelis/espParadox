@@ -3,6 +3,7 @@
 #include <Preferences.h>
 
 #include "alarmlock.h"
+#include "zonelabel.h"
 
 namespace {
 
@@ -84,11 +85,20 @@ uint32_t zonesRevision() { return revision; }
 
 const char* zoneSensorName(ZoneSensor s) { return s == ZoneSensor::Motion ? "motion" : "contact"; }
 
+bool zonesRetrieved() { return panel->labelsValid() || panel->definitionsValid(); }
+
+bool zoneAutoShown(int z) {
+  const auto& zone = panel->zone(z);
+  if (zone.definitionKnown()) return zone.panelEnabled();
+  if (customLabel[z][0]) return true;  // named on the bridge: in use
+  return panel->labelsValid() && !zoneLabelIsDefault(zone.label, z + 1);
+}
+
 bool zoneEnabled(int z) {
   switch (mode[z]) {
     case ZoneMode::Enabled: return true;
     case ZoneMode::Disabled: return false;
-    default: return panel->zone(z).panelEnabled();
+    default: return zoneAutoShown(z);
   }
 }
 

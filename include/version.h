@@ -69,4 +69,7 @@
 //   1.27.0 Set-up page tries the network before saving it (no reboot) and shows the bridge's new
 //          address; also reachable as http://paradox.local (first bridge on the network)
 //   1.28.0 ESP32-S3: RGB status LED (Settings -> System: off / without armed state / everything)
-#define FW_VERSION "1.28.0"
+//   1.28.1 Status LED: separate on/off checkbox
+//   1.29.0 Zones the panel gave no information about are hidden (Auto); Auto shows named zones on
+//          panels without readable zone definitions
+#define FW_VERSION "1.29.0"

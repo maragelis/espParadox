@@ -97,6 +97,7 @@ function render(s){
   flags(z,[['bypassed','bypassed','info'],['tamper','tamper','bad'],['wasAlarm','was in alarm','bad'],['fireTrouble','fire loop','bad'],['lowBattery','low battery','warn'],['supervision','supervision','warn'],['shutdown','shutdown','bad'],['exitDelay','exit delay','info']]),
   el('td',{},z.signal?z.signal+'/10':'—'),
   el('td',{},el('button',{onclick:()=>act('bypass',{zone:z.id},'Toggle bypass on '+z.label+'?')},'Bypass')))));
+ if(!s.zones.some(z=>z.enabled))$('zones').replaceChildren(el('tr',{},el('td',{colspan:'7',class:'mute'},(s.link.labelsValid||s.link.definitionsValid)?'No zones shown. Choose them on Settings, Zones.':'Zones appear once the panel has been read. You can also set them to Always on Settings, Zones.')));
  $('pgms').replaceChildren(...s.pgms.map(g=>el('tr',{},el('td',{},String(g.id)),el('td',{},g.label),
   flags(g,[['tamper','tamper','bad'],['supervision','supervision','warn']]),el('td',{},g.signal?g.signal+'/10':'—'),
   el('td',{},el('button',{onclick:()=>act('pgm_on',{pgm:g.id})},'On'),' ',el('button',{onclick:()=>act('pgm_off',{pgm:g.id})},'Off')))));
@@ -249,7 +250,9 @@ button.primary{background:var(--info);border-color:var(--info);color:#fff}button
  <div class="hint">ArduinoOTA on port 3232, password = web password. Uploads from the Firmware section below always work.</div>
 </fieldset>
 <fieldset data-tab="system" id="ledBox"><legend>Status LED</legend>
- <label>Show<select name="ledMode"><option value="2">Everything</option><option value="1">Everything except armed / entry / exit</option><option value="0">Nothing (LED off)</option></select></label>
+ <label>LED on<input name="ledEnabled" type="checkbox"></label>
+ <div id="ledOpts">
+ <label>Show<select name="ledMode"><option value="2">Everything</option><option value="1">Everything except armed / entry / exit</option></select></label>
  <label>Brightness<select name="ledBrightness"><option value="0">Low</option><option value="1">Medium</option><option value="2">High</option></select></label>
  <label>LED pin<select name="ledPin"><option value="48">GPIO48 (most boards)</option><option value="38">GPIO38 (DevKitC-1 v1.1)</option></select></label>
  <div class="hint">The LED shows red, green and blue after a restart. If it stays dark, try the other pin; on some boards the "RGB" solder pads must be bridged.
@@ -262,6 +265,7 @@ button.primary{background:var(--info);border-color:var(--info);color:#fff}button
  <tr><td>Purple</td><td>BabyWare mode or firmware update</td></tr>
  <tr><td>White, fast</td><td>Reset button held</td></tr></tbody></table>
  Silent alarms are never shown. Choose "except armed" if strangers can see the LED.</div>
+ </div>
 </fieldset>
 <fieldset data-tab="system" id="boardBox"><legend>Board</legend>
  <label>TTGO T-Display screen<input name="displayEnabled" type="checkbox"></label>
@@ -378,7 +382,7 @@ button.primary{background:var(--info);border-color:var(--info);color:#fff}button
 </fieldset>
 <fieldset data-tab="zones"><legend>Zones</legend>
  <div class="hint" style="margin-bottom:8px">Read from the panel and stored on the bridge only - the panel's programming is never changed.
- <b>Auto</b> follows the panel (hidden if the panel has the zone disabled). Leave the name empty to use the panel's label.</div>
+ <b>Auto</b> follows the panel: hidden if the panel has the zone disabled, or gave no information about it. Set a missing zone to <b>Always</b>. Leave the name empty to use the panel's label.</div>
  <div id="cfgState" class="hint"></div>
  <div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%"><thead><tr>
  <th>#</th><th>Panel label</th><th>Panel definition</th><th>Area</th><th>Name on the bridge</th><th>Sensor</th><th>Show</th></tr></thead>
@@ -413,6 +417,7 @@ async function load(){
  document.getElementById('staticBox').hidden=!c.staticIp;
  f.displayEnabled.checked=c.displayEnabled;if(!c.hasLed)document.getElementById('ledBox').style.display='none';
  for(const k of ['ledMode','ledBrightness','ledPin'])f[k].value=String(c[k]);
+ f.ledEnabled.checked=c.ledEnabled;ledBoxes();
  if(!c.hasDisplay)document.getElementById('boardBox').style.display='none';pinCfg=c.pins;
  f.passthroughPort.value=c.passthroughPort;
  f.ip150Password.placeholder=c.ip150PasswordSet?'•••••• (unchanged)':'';
@@ -466,6 +471,8 @@ async function loadHomekit(){
 setInterval(()=>{if(!document.getElementById('hkBox').hidden&&!document.getElementById('hkLive').hidden)loadHomekit()},5000);
 function loginBoxes(){const uc=f.loginMethod.value==='1';document.getElementById('userCodeBox').hidden=!uc;document.getElementById('pcBox').hidden=uc}
 f.loginMethod.onchange=loginBoxes;
+function ledBoxes(){document.getElementById('ledOpts').hidden=!f.ledEnabled.checked}
+f.ledEnabled.onchange=ledBoxes;
 f.ipMode.onchange=()=>{document.getElementById('staticBox').hidden=f.ipMode.value!=='static';
  if(f.ipMode.value==='static'&&!f.ip.value&&ipCur&&ipCur.connected&&!ipCur.second)document.getElementById('ipCurrent').click()};
 document.getElementById('ipCurrent').onclick=()=>{if(!ipCur||!ipCur.connected){show('The bridge is not on your WiFi right now',true);return}
@@ -604,7 +611,7 @@ function cell(t){const td=document.createElement('td');td.style.cssText='padding
 async function loadZones(){
  const s=await (await fetch('/api/status')).json();const L=s.link;
  document.getElementById('cfgState').textContent=L.configReading?'Reading configuration from the panel…':
-  L.definitionsValid?('Panel configuration loaded'+(L.configCached?' and cached on the bridge':'')+'.'):'Panel configuration not read yet - all zones shown until it is.';
+  L.definitionsValid?('Panel configuration loaded'+(L.configCached?' and cached on the bridge':'')+'.'):(L.labelsValid?'Zone names loaded. This panel model\'s zone definitions can\'t be read, so Auto shows the zones that have their own name in the panel.':'Panel configuration not read yet - zones on Auto stay hidden until it is.');
  document.getElementById('zt').replaceChildren(...s.zones.map(z=>{
   const name=document.createElement('input');name.value=z.customLabel;name.maxLength=32;name.placeholder=z.panelLabel;
   const mode=document.createElement('select');

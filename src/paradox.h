@@ -54,7 +54,7 @@ struct Zone {
   uint8_t options = 0;               // raw options byte from the panel
 
   bool definitionKnown() const { return definition != kDefUnknown; }
-  // Enabled in the panel? Unknown definitions count as enabled.
+  // Enabled in the panel? Only meaningful if definitionKnown(); see zoneAutoShown().
   bool panelEnabled() const { return definition != 0; }
   // Partition membership (bit 0 = area 1, bit 1 = area 2); defaults to area 1.
   uint8_t partitionMask() const { return (partitionRaw & 0x03) ? (partitionRaw & 0x03) : 0x01; }

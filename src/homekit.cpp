@@ -262,6 +262,8 @@ String homekitRandomCode() {
   return buf;
 }
 
+static bool zonesKnownAtStart = false;  // the accessory list is made once, at start-up
+
 void homekitBegin(paradox::Panel& p) {
   panel = &p;
   if (!cfg.homekitEnabled) {
@@ -318,6 +320,7 @@ void homekitBegin(paradox::Panel& p) {
     else new ZoneContact(z);
     nAccessories++;
   }
+  zonesKnownAtStart = zonesRetrieved();
   started = true;
   Serial.printf("[homekit] started: %d accessories, setup code %s, port %u\n", nAccessories,
                 formatCode(cfg.homekitCode).c_str(), kHomekitPort);
@@ -344,6 +347,7 @@ HomekitInfo homekitInfo() {
   if (!i.enabled) i.status = "off";
   else if (!started) i.status = cfg.wifiSsid.isEmpty() ? "needs a WiFi network" : "starting after reboot";
   else if (WiFi.status() != WL_CONNECTED) i.status = "waiting for WiFi";
+  else if (!zonesKnownAtStart && zonesRetrieved()) i.status = "restart the bridge to add the zones (they were read from the panel after start-up)";
   else if (!i.paired) i.status = "ready to pair";
   else i.status = "paired";
   return i;

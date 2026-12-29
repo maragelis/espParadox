@@ -45,12 +45,12 @@ void statusLedBegin() {
 void statusLedResetHeld(bool held) { resetHeld = held; }
 
 void statusLedUpdating() {
-  if (cfg.ledMode) show({(uint8_t)(brightness() / 2), 0, brightness()});
+  if (cfg.ledEnabled) show({(uint8_t)(brightness() / 2), 0, brightness()});
 }
 
 void statusLedLoop(const paradox::Panel& p) {
   static uint32_t lastMs = 0;
-  if (!cfg.ledMode || millis() - lastMs < 40) return;
+  if (!cfg.ledEnabled || millis() - lastMs < 40) return;
   lastMs = millis();
   LedState s;
   s.resetHeld = resetHeld;

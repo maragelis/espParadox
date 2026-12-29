@@ -129,6 +129,7 @@ void handleGetConfig() {
   d["ntpServer"] = cfg.ntpServer;
   d["tz"] = cfg.tz;
   d["hasLed"] = (bool)HAS_RGB_LED;
+  d["ledEnabled"] = cfg.ledEnabled;
   d["ledMode"] = cfg.ledMode;
   d["ledPin"] = cfg.ledPin;
   d["ledBrightness"] = cfg.ledBrightness;
@@ -276,7 +277,8 @@ void handleSetConfig() {
 
   {
     long v;
-    if (parseNum(arg("ledMode"), 0, 2, v)) n.ledMode = v;
+    n.ledEnabled = server.arg("ledEnabled") == "on";
+    if (parseNum(arg("ledMode"), 1, 2, v)) n.ledMode = v;
     if (parseNum(arg("ledPin"), 0, 48, v)) n.ledPin = v;
     if (parseNum(arg("ledBrightness"), 0, 2, v)) n.ledBrightness = v;
   }
@@ -739,7 +741,7 @@ void fillStatus(JsonDocument& d) {
     o["mode"] = zoneModeName(zoneMode(i));
     o["sensor"] = zoneSensorName(zoneSensor(i));
     o["enabled"] = zoneEnabled(i);
-    o["panelEnabled"] = z.panelEnabled();
+    o["panelEnabled"] = zoneAutoShown(i);
     o["definition"] = z.definition;
     o["definitionName"] = paradox::zoneDefinitionName(z.definition);
     o["partitions"] = z.partitionMask();

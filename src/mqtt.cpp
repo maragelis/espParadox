@@ -174,12 +174,12 @@ void publishDiscovery(bool zonesKnown) {
     publishDiscovery(kDiscArea + i, discTopic("alarm_control_panel", obj), &d);
   }
 
-  // Every enabled zone (local mode + panel definition; unknown definitions count
-  // as enabled), even before the panel has answered. Zones set to Never or
-  // disabled in the panel are removed.
+  // Every shown zone (see zoneEnabled()), even before the panel has answered. Hidden zones
+  // are removed, but not just because the panel was never read.
   for (int z = 0; z < paradox::kZones; z++) {
     String obj = "zone" + String(z + 1);
     if (!zoneEnabled(z)) {
+      if (zoneMode(z) == ZoneMode::Auto && !zonesRetrieved()) continue;
       publishDiscovery(kDiscZone + z, discTopic("binary_sensor", obj), nullptr);
       continue;
     }

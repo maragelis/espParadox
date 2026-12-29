@@ -54,21 +54,23 @@ void encodeBcd(const char* s, uint8_t* out, size_t nbytes) {
 bool testBit(const uint8_t* bytes, int index) { return bytes[index / 8] & (1 << (index % 8)); }
 
 // Copy a 16-byte EEPROM label if it looks like text; otherwise keep the default.
-void applyLabel(char* dst, const uint8_t* src) {
+// Returns false if there is a label but it can't be read (e.g. Greek characters).
+bool applyLabel(char* dst, const uint8_t* src) {
   char tmp[kLabelLen + 1];
   size_t n = 0;
   for (size_t i = 0; i < kLabelLen; i++) {
     uint8_t c = src[i];
     if (c == 0x00 || c == 0xFF) break;
-    if (c < 0x20 || c > 0x7E) return;  // not a label - leave the default
+    if (c < 0x20 || c > 0x7E) return false;  // leave the default
     tmp[n++] = (char)c;
   }
   while (n > 0 && tmp[n - 1] == ' ') n--;
   size_t start = 0;
   while (start < n && tmp[start] == ' ') start++;
-  if (start >= n) return;
+  if (start >= n) return true;
   memcpy(dst, tmp + start, n - start);
   dst[n - start] = '\0';
+  return true;
 }
 
 }  // namespace
@@ -639,8 +641,11 @@ void Panel::handleEeprom(const uint8_t* m) {
   const uint8_t* data = &m[4];  // 32 bytes = two labels
   int b = configBlock_;
   if (b < kZoneLabelBlocks) {
-    applyLabel(zones_[b * 2].label, data);
-    applyLabel(zones_[b * 2 + 1].label, data + 16);
+    for (int i = 0; i < 2; i++) {
+      Zone& z = zones_[b * 2 + i];
+      // Unreadable name: mark it, so the zone isn't taken for an unused one (see zones.h).
+      if (!applyLabel(z.label, data + 16 * i)) snprintf(z.label, sizeof z.label, "Zone %02d ?", b * 2 + i + 1);
+    }
   } else if (b < kZoneLabelBlocks + kPgmLabelBlocks) {
     int p = (b - kZoneLabelBlocks) * 2;
     applyLabel(pgms_[p].label, data);
@@ -696,6 +701,11 @@ void Panel::finishConfigRead() {
     definitionsValid_ = false;
     Serial.printf("[paradox] product ID 0x%02X not in the protocol doc - zone definitions not used\n",
                   info_.productId);
+  }
+  if (!definitionsValid_) {
+    Serial.println("[paradox] configuration read (names only)");
+    configReads_++;
+    return;
   }
   int enabled = 0;
   for (int z = 0; z < kZones; z++) enabled += zones_[z].panelEnabled();

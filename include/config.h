@@ -131,7 +131,8 @@
 #else
 #define HAS_RGB_LED       0
 #endif
-#define LED_MODE          2     // 0 = off, 1 = without the armed state, 2 = everything
+#define LED_ENABLED       1
+#define LED_MODE          2     // 1 = without the armed state, 2 = everything
 #define LED_PIN           48    // 48 on most boards, 38 on the DevKitC-1 v1.1
 #define LED_BRIGHTNESS    1     // 0 = low, 1 = medium, 2 = high
 

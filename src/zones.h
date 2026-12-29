@@ -4,7 +4,7 @@
 //
 // Each zone has:
 //   - a custom name (empty = use the label programmed in the panel)
-//   - a mode: Auto (follow the panel: hidden if the panel has it disabled),
+//   - a mode: Auto (follow the panel, see zoneAutoShown()),
 //             Enabled (always shown) or Disabled (always hidden)
 
 #include <Arduino.h>
@@ -28,6 +28,10 @@ const char* zoneName(int zone);           // 0-based; custom name or panel label
 const char* zoneCustomLabel(int zone);
 ZoneMode zoneMode(int zone);
 ZoneSensor zoneSensor(int zone);
+// What Auto does. Hidden until the panel was read. Then: shown if the panel has the zone enabled;
+// if this panel model's zone definitions can't be read, shown if the zone has a name of its own.
+bool zoneAutoShown(int zone);
+bool zonesRetrieved();                    // names or definitions were read (now or cached)
 bool zoneEnabled(int zone);               // effective: mode + panel definition
 bool zoneSet(int zone, const String& customLabel, ZoneMode mode, ZoneSensor sensor);  // saves to flash
 // Bumped whenever a zone's name / mode / sensor type changes (MQTT discovery refresh).

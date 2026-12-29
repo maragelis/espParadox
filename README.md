@@ -216,7 +216,10 @@ the panel answers. The cache is rewritten only when the panel's programming chan
 
 Zones the panel has disabled are hidden, and area 2 is hidden if no enabled zone uses it.
 On **Settings → Zones** each zone can get a name and a mode, stored on the bridge only:
-*Auto* follows the panel, *Always* shows it, *Never* hides it.
+*Auto* follows the panel, *Always* shows it, *Never* hides it. On *Auto* a zone stays hidden until the
+panel has been read. If the panel model's zone definitions can't be read, *Auto* shows the zones with
+their own name in the panel and hides those with a factory name ("Zone 09"). Hidden zones still
+trigger alarms and SMS alerts.
 Console: `zone 3 enabled Kitchen door`, `zone 7 disabled`, `reread`.
 
 ## Notes
@@ -268,7 +271,7 @@ python -m platformio run -e esp32-s3 -t upload --upload-port COMx
 
 A settings backup from another board can be restored here; the pins of this board are kept.
 
-The RGB LED on the board shows the status (*Settings → System → Status LED*: what it shows, brightness, pin):
+The RGB LED on the board shows the status (*Settings → System → Status LED*: on/off, what it shows, brightness, pin):
 
 | LED | Meaning |
 |---|---|
