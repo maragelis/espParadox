@@ -441,7 +441,7 @@ void onMessage(char* t, byte* payload, unsigned int len) {
     ok = panel->bypass(n - 1);
   } else if (tp.startsWith("pgm/") && tp.endsWith("/set")) {
     int n = tp.substring(4).toInt();
-    if (n < 1 || n > paradox::kPgms) return result("bad PGM number");
+    if (n < 1 || n > paradox::kPgms || pgmMode(n - 1) == ZoneMode::Disabled) return result("bad or disabled PGM");
     if (m == "on" || m == "true" || m == "1") ok = panel->pgmOn(n - 1);
     else if (m == "off" || m == "false" || m == "0") ok = panel->pgmOff(n - 1);
     else return result("PGM command must be on or off");

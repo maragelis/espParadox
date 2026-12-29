@@ -11,6 +11,8 @@ paradox::Panel* panel = nullptr;
 char customLabel[paradox::kZones][kCustomLabelLen + 1];
 ZoneMode mode[paradox::kZones];
 ZoneSensor sensor[paradox::kZones];
+char pgmLabel[paradox::kPgms][kCustomLabelLen + 1];
+ZoneMode pgmModes[paradox::kPgms];
 uint32_t revision = 1;
 bool cached = false;
 
@@ -57,6 +59,14 @@ void zonesBegin(paradox::Panel& p) {
     mode[z] = m <= 2 ? (ZoneMode)m : ZoneMode::Auto;
     snprintf(key, sizeof key, "t%d", z);
     sensor[z] = prefs.getUChar(key, 0) == 1 ? ZoneSensor::Motion : ZoneSensor::Contact;
+  }
+  for (int g = 0; g < paradox::kPgms; g++) {
+    char key[8];
+    snprintf(key, sizeof key, "pl%d", g);
+    strlcpy(pgmLabel[g], prefs.getString(key, "").c_str(), sizeof pgmLabel[g]);
+    snprintf(key, sizeof key, "pm%d", g);
+    uint8_t m = prefs.getUChar(key, 0);
+    pgmModes[g] = m <= 2 ? (ZoneMode)m : ZoneMode::Auto;
   }
   prefs.end();
 
@@ -125,6 +135,48 @@ bool zoneSet(int z, const String& label, ZoneMode m, ZoneSensor s) {
   return true;
 }
 
+const char* pgmName(int g) {
+  if (g < 0 || g >= paradox::kPgms) return "?";
+  return pgmLabel[g][0] ? pgmLabel[g] : panel->pgm(g).label;
+}
+
+const char* pgmCustomLabel(int g) { return pgmLabel[g]; }
+ZoneMode pgmMode(int g) { return pgmModes[g]; }
+
+bool pgmAutoShown(int g) {
+  const auto& pgm = panel->pgm(g);
+  if (pgmLabel[g][0] || pgm.wireless) return true;
+  if (!panel->labelsValid()) return false;
+  return (panel->info().valid && g < panel->info().onboardPgms()) || !pgmLabelIsDefault(pgm.label, g + 1);
+}
+
+bool pgmEnabled(int g) {
+  switch (pgmModes[g]) {
+    case ZoneMode::Enabled: return true;
+    case ZoneMode::Disabled: return false;
+    default: return pgmAutoShown(g);
+  }
+}
+
+bool pgmSet(int g, const String& label, ZoneMode m) {
+  if (g < 0 || g >= paradox::kPgms || label.length() > kCustomLabelLen) return false;
+  {
+    AlarmLock lock;  // names are also used in event texts
+    strlcpy(pgmLabel[g], label.c_str(), sizeof pgmLabel[g]);
+    pgmModes[g] = m;
+  }
+  Preferences prefs;
+  prefs.begin(kZonesNs, false);
+  char key[8];
+  snprintf(key, sizeof key, "pl%d", g);
+  if (label.length()) prefs.putString(key, label);
+  else prefs.remove(key);
+  snprintf(key, sizeof key, "pm%d", g);
+  prefs.putUChar(key, (uint8_t)m);
+  prefs.end();
+  return true;
+}
+
 void zonesResetLocal() {
   Preferences prefs;
   prefs.begin(kZonesNs, false);
@@ -135,6 +187,10 @@ void zonesResetLocal() {
     customLabel[z][0] = '\0';
     mode[z] = ZoneMode::Auto;
     sensor[z] = ZoneSensor::Contact;
+  }
+  for (int g = 0; g < paradox::kPgms; g++) {
+    pgmLabel[g][0] = '\0';
+    pgmModes[g] = ZoneMode::Auto;
   }
   revision++;
 }

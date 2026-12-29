@@ -212,6 +212,7 @@ commands (0x50) only. The driver refuses to send EEPROM write (0x60) or any comm
 other than 0x5F/0x00/0x30/0x40/0x50/0x70.
 
 - Labels: zones 0x0010, PGMs 0x0210, areas 0x0310 (16 bytes each).
+- PGM on/off: status page 7 (PAI project; panel firmware 6 or newer, and the SP4000 with 5.32; not in the protocol document).
 - Zone definitions: 0x0730, 3 bytes per zone (type, partition, options).
 
 These addresses come from the open-source Paradox Alarm Interface; the protocol document

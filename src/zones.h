@@ -33,10 +33,21 @@ ZoneSensor zoneSensor(int zone);
 bool zoneAutoShown(int zone);
 bool zonesRetrieved();                    // names or definitions were read (now or cached)
 bool zoneEnabled(int zone);               // effective: mode + panel definition
+
+// PGM outputs: name and mode on the bridge, like zones. Auto: hidden until the panel was read,
+// then the outputs on the panel's own board are shown, and any other (wireless module) that has
+// a name of its own or has reported a signal.
+const char* pgmName(int pgm);             // 0-based; custom name or panel label
+const char* pgmCustomLabel(int pgm);
+ZoneMode pgmMode(int pgm);
+bool pgmAutoShown(int pgm);
+bool pgmEnabled(int pgm);
+bool pgmSet(int pgm, const String& customLabel, ZoneMode mode);  // saves to flash
+
 bool zoneSet(int zone, const String& customLabel, ZoneMode mode, ZoneSensor sensor);  // saves to flash
 // Bumped whenever a zone's name / mode / sensor type changes (MQTT discovery refresh).
 uint32_t zonesRevision();
-void zonesResetLocal();                   // clear all custom names and modes
+void zonesResetLocal();                   // clear all custom names and modes, also of the PGM outputs
 
 // A partition is in use if any enabled zone is assigned to it (area 1 always is).
 bool partitionInUse(int partition);

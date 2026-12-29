@@ -14,3 +14,6 @@ const char* eventUserName(const paradox::Panel& panel, const paradox::Event& e);
 // Fills `out` with the names of active troubles from status page 0.
 // Returns the number written.
 int listTroubles(const paradox::SystemStatus& s, const char** out, int max);
+
+// "Bus module 2", "Repeater 1", "Wireless keypad 3" (index as in SystemStatus::moduleFaults()).
+void moduleName(int i, char* out, size_t n);

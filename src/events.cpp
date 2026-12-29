@@ -229,7 +229,7 @@ void describeEvent(const Panel& panel, const Event& e, char* out, size_t n) {
       break;
     case kModule:
       if (e.sub >= 1 && e.sub <= 16)
-        snprintf(out, n, "%s: %s", g->name, panel.pgm(e.sub - 1).label);
+        snprintf(out, n, "%s: %s", g->name, pgmName(e.sub - 1));
       else if (e.sub >= 17 && e.sub <= 18)
         snprintf(out, n, "%s: repeater %u", g->name, e.sub - 16);
       else if (e.sub >= 19 && e.sub <= 22)
@@ -250,6 +250,13 @@ void describeEvent(const Panel& panel, const Event& e, char* out, size_t n) {
       snprintf(out, n, "%s %u", g->name, e.sub);
       break;
   }
+}
+
+void moduleName(int i, char* out, size_t n) {
+  using S = paradox::SystemStatus;
+  if (i < S::kFirstRepeater) snprintf(out, n, "Bus module %d", i + 1);
+  else if (i < S::kFirstKeypad) snprintf(out, n, "Repeater %d", i - S::kFirstRepeater + 1);
+  else snprintf(out, n, "Wireless keypad %d", i - S::kFirstKeypad + 1);
 }
 
 int listTroubles(const paradox::SystemStatus& s, const char** out, int max) {

@@ -269,6 +269,24 @@ bool Panel::setTime(uint16_t year, uint8_t month, uint8_t day, uint8_t hour, uin
   return enqueue(m, Pending::SetTime, "Set time");
 }
 
+bool Panel::peek(uint16_t addr) {
+  if (driver_) return viaDriver([&](Panel& d) { return d.peek(addr); });
+  if (!(addr >= 0x0010 && addr <= 0x07E0) && !(addr >= 0x8000 && addr <= 0x8008)) return false;
+  uint8_t m[kMsgLen] = {0};
+  m[0] = 0x50;
+  m[2] = addr >> 8;
+  m[3] = addr & 0xFF;
+  prepare(m);
+  return enqueue(m, Pending::Peek, "Read");
+}
+
+void Panel::pgmPageFailed(bool refused) {
+  statusPage_ = 0;
+  if (!refused && ++pgmPageMisses_ < 3) return;  // answers get lost now and then
+  pgmPage_ = pgmStates_ = false;
+  Serial.println("[paradox] this panel does not report whether PGM outputs are on");
+}
+
 void Panel::startSession() {
   uint8_t m[kMsgLen] = {0};
   m[0] = 0x5F;
@@ -394,6 +412,12 @@ void Panel::onTimeout() {
       if (++configBlock_ >= kConfigBlocks) finishConfigRead();
     }
   }
+  if (was == Pending::Peek) Serial.printf("[paradox] read %02X%02X: no answer\n", pendingFrame_[2], pendingFrame_[3]);
+  if (was == Pending::Status && pendingFrame_[3] == kPgmPage) {
+    pgmPageFailed(false);
+    lastReplyMs_ = millis();
+    return;
+  }
   if (++timeouts_ >= kMaxTimeouts) dropLink("Panel stopped responding", 2000);
   lastReplyMs_ = millis();
 }
@@ -512,6 +536,10 @@ void Panel::handleFrame(const uint8_t* m) {
       }
     } else if (was == Pending::Action || was == Pending::SetTime) {
       snprintf(lastAction_, sizeof lastAction_, "%s: refused", pendingDesc_);
+    } else if (was == Pending::Peek) {
+      Serial.printf("[paradox] read %02X%02X: refused, error 0x%02X\n", pendingFrame_[2], pendingFrame_[3], m[2]);
+    } else if (was == Pending::Status && pendingFrame_[3] == kPgmPage) {
+      pgmPageFailed(true);
     } else if (was == Pending::Eeprom) {
       // EEPROM read not allowed - keep cached / default configuration.
       configBlockFailed_ = true;
@@ -525,7 +553,7 @@ void Panel::handleFrame(const uint8_t* m) {
 
   Pending was = pending_;
   if (was == Pending::Status && (m[2] != 0x80 || m[3] != pendingFrame_[3])) return;
-  if (was == Pending::Eeprom && (m[2] != pendingFrame_[2] || m[3] != pendingFrame_[3])) return;
+  if ((was == Pending::Eeprom || was == Pending::Peek) && (m[2] != pendingFrame_[2] || m[3] != pendingFrame_[3])) return;
 
   pending_ = Pending::None;
   timeouts_ = 0;
@@ -559,6 +587,9 @@ void Panel::handleFrame(const uint8_t* m) {
       for (auto& p : partitions_) p.track.forget();
       lastError_[0] = '\0';
       statusPage_ = 0;
+      pgmPage_ = info_.reportsPgmStates();
+      pgmPageMisses_ = 0;
+      pgmStates_ = false;
       configBlockFailed_ = false;
       configBlock_ = cfg.readLabels ? 0 : kConfigBlocks;
       Serial.println("[paradox] logged in");
@@ -568,6 +599,11 @@ void Panel::handleFrame(const uint8_t* m) {
       break;
     case Pending::Eeprom:
       handleEeprom(m);
+      break;
+    case Pending::Peek:
+      Serial.printf("[paradox] read %02X%02X:", m[2], m[3]);
+      for (int i = 0; i < 32; i++) Serial.printf(" %02X", m[4 + i]);
+      Serial.println();
       break;
     case Pending::Action:
     case Pending::SetTime:
@@ -579,10 +615,22 @@ void Panel::handleFrame(const uint8_t* m) {
   }
 }
 
+uint8_t SystemStatus::moduleFaults(int i) const {
+  auto flag = [](uint32_t v, int n) { return (v >> n) & 1; };
+  if (i < kFirstRepeater) return flag(moduleSupervision, i) * kLost | flag(moduleTamper, i) * kTamper;
+  if (i < kFirstKeypad) {
+    int r = i - kFirstRepeater;
+    return flag(repeaterKeypadSupervision, r) * kLost | flag(repeaterAcLoss, r) * kAcLoss | flag(repeaterBattery, r) * kBattery;
+  }
+  int k = i - kFirstKeypad;  // keypads 1-6 follow the two repeaters in the supervision byte, 7-8 have their own
+  bool lost = k < 6 ? flag(repeaterKeypadSupervision, k + 2) : flag(keypadSupervision78, k - 6);
+  return lost * kLost | flag(keypadAcLoss, k) * kAcLoss | flag(keypadBattery, k) * kBattery;
+}
+
 void Panel::handleStatus(const uint8_t* m) {
   uint8_t page = m[3];
   sys_.pagesSeen |= (1 << page);
-  statusPage_ = (page + 1) % 6;
+  statusPage_ = page < 5 ? page + 1 : page == 5 && pgmPage_ ? kPgmPage : 0;
 
   switch (page) {
     case 0:
@@ -603,6 +651,7 @@ void Panel::handleStatus(const uint8_t* m) {
       }
       for (int p = 0; p < kPgms; p++) pgms_[p].tamper = testBit(&m[27], p);
       sys_.moduleTamper = m[29] | (m[30] << 8);
+      sys_.noteModules();
       troubleTransitions();  // after the panel time is parsed
       break;
     case 1:
@@ -613,6 +662,12 @@ void Panel::handleStatus(const uint8_t* m) {
       for (int p = 0; p < kPgms; p++) pgms_[p].rfSupervision = testBit(&m[8], p);
       sys_.moduleSupervision = m[10] | (m[11] << 8);
       sys_.repeaterKeypadSupervision = m[12];
+      sys_.repeaterAcLoss = m[25];
+      sys_.repeaterBattery = m[26];
+      sys_.keypadAcLoss = m[27];
+      sys_.keypadBattery = m[28];
+      sys_.keypadSupervision78 = m[29];
+      sys_.noteModules();
       memcpy(partitions_[0].raw, &m[17], 4);
       memcpy(partitions_[1].raw, &m[21], 4);
       for (auto& p : partitions_) p.track.update(p.raw);
@@ -624,13 +679,22 @@ void Panel::handleStatus(const uint8_t* m) {
       for (int z = 0; z < kZones; z++) zones_[z].signal = m[4 + z];
       break;
     case 4:
-      for (int p = 0; p < kPgms; p++) pgms_[p].signal = m[4 + p];
+      for (int p = 0; p < kPgms; p++) {
+        pgms_[p].signal = m[4 + p];
+        if (pgms_[p].signal) pgms_[p].wireless = true;
+      }
       sys_.repeaterSignal[0] = m[20];
       sys_.repeaterSignal[1] = m[21];
       memcpy(sys_.keypadSignal, &m[22], 8);
+      sys_.noteModules();
       break;
     case 5:
       for (int z = 0; z < kZones; z++) zones_[z].exitDelay = testBit(&m[4], z);
+      break;
+    case kPgmPage:  // one byte per output, bit 5 = on (PAI project)
+      for (int p = 0; p < kPgms; p++) pgms_[p].on = m[4 + p] & 0x20;
+      pgmStates_ = true;
+      pgmPageMisses_ = 0;
       break;
   }
 }
@@ -646,8 +710,9 @@ void Panel::handleEeprom(const uint8_t* m) {
     }
   } else if (b < kZoneLabelBlocks + kPgmLabelBlocks) {
     int p = (b - kZoneLabelBlocks) * 2;
-    applyLabel(pgms_[p].label, data);
-    applyLabel(pgms_[p + 1].label, data + 16);
+    for (int i = 0; i < 2; i++)
+      if (!applyLabel(pgms_[p + i].label, data + 16 * i))
+        snprintf(pgms_[p + i].label, sizeof pgms_[p + i].label, "PGM %02d ?", p + i + 1);
   } else if (b < kFirstUserBlock) {
     applyLabel(partitions_[0].label, data);
     applyLabel(partitions_[1].label, data + 16);

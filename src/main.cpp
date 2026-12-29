@@ -405,7 +405,9 @@ static void printHelp() {
       "  arm <1|2> <full|stay|sleep>\n"
       "  disarm <1|2>\n"
       "  bypass <zone 1-32>      toggle bypass\n"
+      "  pgms                    PGM outputs\n"
       "  pgm <1-16> <on|off>\n"
+      "  read <hex address>      show 32 bytes of panel memory (0010-07E0, 8000-8008; read only)\n"
       "  zone <1-32> <auto|enabled|disabled> [name]   local only, never sent to the panel\n"
       "  reread                  re-read the panel configuration (EEPROM reads only)\n"
       "  panel <connect|disconnect>  close / reopen the panel session\n"
@@ -437,6 +439,14 @@ static void printStatus() {
   const char* t[32];
   int nt = listTroubles(panel.system(), t, 32);
   for (int k = 0; k < nt; k++) Serial.printf("Trouble: %s\n", t[k]);
+  for (int k = 0; k < paradox::SystemStatus::kModules; k++) {
+    if (!(panel.system().modulesSeen & (1UL << k))) continue;
+    uint8_t f = panel.system().moduleFaults(k);
+    char name[24];
+    moduleName(k, name, sizeof name);
+    Serial.printf("%s:%s%s%s%s%s\n", name, f & 1 ? " no contact" : "", f & 2 ? " tamper" : "", f & 4 ? " AC loss" : "",
+                  f & 8 ? " low battery" : "", f ? "" : " OK");
+  }
   if (alarmTaskHandle)
     Serial.printf("Alarm task: %u bytes of stack never used\n", (unsigned)uxTaskGetStackHighWaterMark(alarmTaskHandle));
   if (panel.lastAction()[0]) Serial.printf("Last action: %s\n", panel.lastAction());
@@ -450,6 +460,15 @@ static void printZones() {
                   paradox::zoneDefinitionName(s.definition), s.partitionMask(), s.open ? "OPEN " : "closed",
                   s.alarm() ? " ALARM" : "", s.bypassed() ? " bypassed" : "",
                   s.tamper ? " tamper" : "", s.lowBattery ? " lowbatt" : "", s.signal);
+  }
+}
+
+static void printPgms() {
+  for (int g = 0; g < paradox::kPgms; g++) {
+    const auto& s = panel.pgm(g);
+    Serial.printf("%2d %-8s %-16s %s%s%s sig=%u\n", g + 1, pgmEnabled(g) ? zoneModeName(pgmMode(g)) : "OFF", pgmName(g),
+                  !panel.pgmStatesKnown() ? "state not reported" : s.on ? "ON" : "off", s.tamper ? " tamper" : "",
+                  s.rfSupervision ? " supervision" : "", s.signal);
   }
 }
 
@@ -475,6 +494,8 @@ static void handleCommand(String line) {
   if (c == "help" || c == "?") printHelp();
   else if (c == "status") printStatus();
   else if (c == "zones") printZones();
+  else if (c == "pgms") printPgms();
+  else if (c == "read" && a1[0]) report(panel.peek(strtoul(a1, nullptr, 16)));
   else if (c == "events") printEvents();
   else if (c == "json") {
     String s;

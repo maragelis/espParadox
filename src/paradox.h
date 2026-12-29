@@ -38,6 +38,17 @@ struct PanelInfo {
   // Product IDs listed in the protocol document. Zone definitions are only read
   // for these - the EEPROM map isn't valid on others (e.g. 0x1A, fw 5.x).
   bool knownModel() const { return productIdKnown(productId); }
+  // Reports which PGM outputs are on (status page 7), see Panel::kPgmPage.
+  bool reportsPgmStates() const { return fwVersion >= 6 || productId == 0x1A; }
+  // PGM outputs on the board itself (installer manual; the others are wireless modules).
+  // Every panel has at least one; 0x1A (SP4000) has one.
+  int onboardPgms() const {
+    switch (productId) {
+      case 0x15: case 0x40: return 2;             // SP5500, MG5000
+      case 0x16: case 0x17: case 0x41: return 4;  // SP6000, SP7000, MG5050
+    }
+    return 1;
+  }
   static bool productIdKnown(uint8_t id) {
     return id == 0x15 || id == 0x16 || id == 0x17 || id == 0x40 || id == 0x41;
   }
@@ -86,7 +97,9 @@ struct Zone {
 struct Pgm {
   char label[kLabelLen + 1];
   bool tamper = false, rfSupervision = false;
-  uint8_t signal = 0;
+  uint8_t signal = 0;     // 1..10, 0 = not reported (wired output)
+  bool wireless = false;  // reported a signal since start-up
+  bool on = false;        // only meaningful if PanelData::pgmStates_
 };
 
 struct Partition {
@@ -128,6 +141,23 @@ struct SystemStatus {
   uint8_t repeaterKeypadSupervision = 0;
   uint8_t repeaterSignal[2] = {0, 0};
   uint8_t keypadSignal[8] = {0};
+  uint8_t repeaterAcLoss = 0, repeaterBattery = 0;      // bit 0 = repeater 1
+  uint8_t keypadAcLoss = 0, keypadBattery = 0, keypadSupervision78 = 0;
+
+  // Modules by index: 0-15 bus modules, 16-17 wireless repeaters, 18-25 wireless keypads. The
+  // panel only flags faults (and a signal for wireless ones): a bus module without a fault can't
+  // be told from one that isn't there. modulesSeen: had a fault or a signal since start-up.
+  static constexpr int kModules = 26, kFirstRepeater = 16, kFirstKeypad = 18;
+  enum ModuleFault : uint8_t { kLost = 1, kTamper = 2, kAcLoss = 4, kBattery = 8 };
+  uint32_t modulesSeen = 0;
+  uint8_t moduleFaults(int i) const;
+  uint8_t moduleSignal(int i) const {  // 1..10, 0 = none
+    return i < kFirstRepeater ? 0 : i < kFirstKeypad ? repeaterSignal[i - kFirstRepeater] : keypadSignal[i - kFirstKeypad];
+  }
+  void noteModules() {
+    for (int i = 0; i < kModules; i++)
+      if (moduleFaults(i) || moduleSignal(i)) modulesSeen |= 1UL << i;
+  }
   uint8_t pagesSeen = 0;  // bit n set once status page n has been received
   bool acFailure() const { return trouble[2] & 0x02; }    // page 0 byte 6 bit 1
   bool batteryLow() const { return trouble[2] & 0x01; }   // page 0 byte 6 bit 0 (no / low battery)
@@ -174,6 +204,7 @@ struct PanelData {
   SystemStatus sys_;
   Zone zones_[kZones];
   Pgm pgms_[kPgms];
+  bool pgmStates_ = false;  // the panel reports which outputs are on (status page 7)
   Partition partitions_[kPartitions];
   char users_[kUsers][kLabelLen + 1];
   Event events_[kMaxEvents];
@@ -242,6 +273,9 @@ class Panel : private PanelData {
   uint32_t configFails() const { return configFails_; }
   bool labelsValid() const { return labelsValid_; }
   bool definitionsValid() const { return definitionsValid_; }
+  // Print 32 bytes of the panel's memory on USB serial (diagnostics, read only). Only names,
+  // zone / PGM settings (0x0010-0x07FF) and status pages (0x8000-0x8008), nothing with codes.
+  bool peek(uint16_t addr);
   bool rereadConfig();  // re-read labels + definitions now (if online)
   PanelConfig snapshot() const;
   void restore(const PanelConfig& c);  // apply a cached snapshot
@@ -251,6 +285,7 @@ class Panel : private PanelData {
   const SystemStatus& system() const { return sys_; }
   const Zone& zone(int i) const { return zones_[i]; }
   const Pgm& pgm(int i) const { return pgms_[i]; }
+  bool pgmStatesKnown() const { return pgmStates_; }
   const Partition& partition(int i) const { return partitions_[i]; }
   // User label (0-based user index), e.g. "Maria"; default "User 01".
   const char* userLabel(int i) const { return (i >= 0 && i < kUsers) ? users_[i] : "?"; }
@@ -270,7 +305,7 @@ class Panel : private PanelData {
   bool rawDump = false;  // hex-dump every frame to USB serial
 
  private:
-  enum class Pending : uint8_t { None, Start, Init, Status, Eeprom, Action, SetTime };
+  enum class Pending : uint8_t { None, Start, Init, Status, Eeprom, Action, SetTime, Peek };
   struct Queued {
     uint8_t frame[kMsgLen];
     Pending kind;
@@ -346,6 +381,13 @@ class Panel : private PanelData {
   int qHead_ = 0, qCount_ = 0;
 
   uint8_t statusPage_ = 0;
+  // Status page 7 (PGM on / off) is not in the protocol document. According to the PAI project
+  // panels before firmware 6 don't have it, but the SP4000 (0x1A) with firmware 5.32 does (tried
+  // with output 1 on and off). Also given up if the panel refuses or ignores it.
+  static constexpr uint8_t kPgmPage = 7;
+  uint8_t pgmPageMisses_ = 0;
+  bool pgmPage_ = false;  // ask for it
+  void pgmPageFailed(bool refused);
   bool configBlockFailed_ = false;
   uint8_t configRetries_ = 0;  // retries of the current config block
   uint8_t defBuf_[kDefBlocks * 32];

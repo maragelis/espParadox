@@ -115,7 +115,7 @@ Your panel keeps protecting the house on its own. Don't rely on Homey, Home Assi
 <ul>
 <li><b>Areas:</b> Full / Stay / Sleep arm and Disarm. An area only arms when it's <i>ready</i> (all zones closed, or bypassed).</li>
 <li><b>Panel:</b> model, firmware, panel clock, AC power, battery, raw voltage levels, frame counters (reset every 10 minutes - <i>bad</i> should stay 0; if it counts up, check the wiring).</li>
-<li><b>Troubles</b>, <b>Zones</b> (open, alarm, bypassed, tamper, battery, signal), <b>PGM outputs</b> (fold out), <b>Events</b> (last 40).</li>
+<li><b>Troubles</b>, <b>Modules</b> (keypads and other modules with a problem: no contact, tamper, AC loss, low battery; wireless ones also with their signal - the panel does not list wired modules that work normally), <b>Zones</b> (open, alarm, bypassed, tamper, battery, signal), <b>PGM outputs</b> (fold out; on / off is shown if the panel reports it: SP4000, and panels with firmware 6 or newer), <b>Events</b> (last 40).</li>
 <li><b>Sync panel clock</b> sets the panel's time from the internet (NTP).</li>
 <li>A red banner warns while the factory password is still in use.</li>
 </ul></section>
@@ -148,8 +148,9 @@ Your panel keeps protecting the house on its own. Don't rely on Homey, Home Assi
 <li><b>Show:</b> <i>Auto</i> follows the panel: a zone is hidden if it is disabled there, or if the panel gave no information about it (not read yet, or only a factory name such as "Zone 09" on panels whose zone definitions can't be read). <i>Always</i> / <i>Never</i> override it. Hidden zones disappear everywhere (page, display, Homey, MQTT, Home Assistant, HomeKit).</li>
 <li><b>Sensor:</b> contact (door / window) or motion - used by Home Assistant, HomeKit and the Homey app.</li>
 <li><b>Re-read panel configuration</b> reads the labels again (read only) and shows the progress. You can hide that window: reading goes on.</li>
+<li><b>PGM outputs</b> have a name and <b>Show</b> too. <i>Auto</i> shows the outputs on the panel's own board, and wireless outputs that have their own name or a signal. <i>Never</i> also blocks commands to that output.</li>
 </ul>
-<div class="warn"><b>On panel models the protocol document doesn't list (e.g. product ID 0x1A) the bridge can't read which zones are programmed or their areas</b> - set unused zones to <i>Never</i>, otherwise all 32 are shown. The main page shows your panel's ID.</div></section>
+<div class="warn"><b>On panel models the protocol document doesn't list (e.g. product ID 0x1A) the bridge can't read which zones are programmed or their areas</b> - <i>Auto</i> then shows only the zones with their own name; set a missing one to <i>Always</i>. The main page shows your panel's ID.</div></section>
 
 <section id="smarthome"><h2>10. Smart home: MQTT or HomeKit</h2>
 <p>Only one at a time (<i>Settings &rarr; Smart home &rarr; Connect with</i>). The Homey app works with any choice.</p>

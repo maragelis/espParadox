@@ -71,6 +71,7 @@ void handleAction() {
     ok = panel->bypass(zone - 1);
   } else if (a == "pgm_on" || a == "pgm_off") {
     if (pgm < 1 || pgm > paradox::kPgms) return reply(false, "pgm must be 1-16");
+    if (pgmMode(pgm - 1) == ZoneMode::Disabled) return reply(false, "PGM is set to Never on the bridge");
     ok = (a == "pgm_on") ? panel->pgmOn(pgm - 1) : panel->pgmOff(pgm - 1);
   } else {
     return reply(false, "unknown action");
@@ -339,6 +340,13 @@ void handleBackup() {
     o["mode"] = zoneModeName(zoneMode(z));
     o["sensor"] = zoneSensorName(zoneSensor(z));
   }
+  JsonArray pgms = d["pgms"].to<JsonArray>();
+  for (int g = 0; g < paradox::kPgms; g++) {
+    JsonObject o = pgms.add<JsonObject>();
+    o["id"] = g + 1;
+    o["name"] = pgmCustomLabel(g);
+    o["mode"] = zoneModeName(pgmMode(g));
+  }
   String s;
   serializeJsonPretty(d, s);
   String file = "paradox-bridge-" + cfg.hostname + "-backup.json";
@@ -375,6 +383,13 @@ void handleRestore() {
     if (name.length() > kCustomLabelLen) name = name.substring(0, kCustomLabelLen);
     zoneSet(z - 1, name, mode, sensor);
     zonesRestored++;
+  }
+  for (JsonObjectConst o : d["pgms"].as<JsonArrayConst>()) {  // not in backups before 1.32.0
+    int g = o["id"] | 0;
+    if (g < 1 || g > paradox::kPgms) continue;
+    String m = o["mode"] | "auto";
+    pgmSet(g - 1, String(o["name"] | "").substring(0, kCustomLabelLen),
+           m == "enabled" ? ZoneMode::Enabled : m == "disabled" ? ZoneMode::Disabled : ZoneMode::Auto);
   }
   String msg = "Backup restored (settings + " + String(zonesRestored) + " zones). Rebooting - reconnect in about 10 seconds.";
   reply(true, msg.c_str());
@@ -439,6 +454,19 @@ void handleZone() {
   if ((uint8_t)sensor == 0xFF) return reply(false, "sensor must be contact or motion");
   zoneSet(z - 1, label, mode, sensor);
   reply(true, "Zone saved (on the bridge only)");
+}
+
+void handlePgm() {
+  if (!auth()) return;
+  int g = server.arg("pgm").toInt();
+  if (g < 1 || g > paradox::kPgms) return reply(false, "pgm must be 1-16");
+  String label = server.arg("label");
+  label.trim();
+  if (label.length() > kCustomLabelLen) return reply(false, "name is longer than 32 characters");
+  String m = server.arg("mode");
+  if (m != "auto" && m != "enabled" && m != "disabled") return reply(false, "mode must be auto, enabled or disabled");
+  pgmSet(g - 1, label, m == "enabled" ? ZoneMode::Enabled : m == "disabled" ? ZoneMode::Disabled : ZoneMode::Auto);
+  reply(true, "PGM saved (on the bridge only)");
 }
 
 String scanJson() {
@@ -682,6 +710,7 @@ void fillStatus(JsonDocument& d) {
   link["configReads"] = p.configReads();
   link["configFails"] = p.configFails();
   link["labelsValid"] = p.labelsValid();
+  link["pgmStates"] = p.pgmStatesKnown();
   link["definitionsValid"] = p.definitionsValid();
   link["configCached"] = panelConfigCached();
   link["statusComplete"] = (s.pagesSeen & 0x3F) == 0x3F;
@@ -710,6 +739,21 @@ void fillStatus(JsonDocument& d) {
   int nt = listTroubles(s, troubles, 32);
   JsonArray tr = d["troubles"].to<JsonArray>();
   for (int i = 0; i < nt; i++) tr.add(troubles[i]);
+
+  // Only modules the panel said something about, see SystemStatus::modulesSeen.
+  JsonArray mods = d["modules"].to<JsonArray>();
+  for (int i = 0; i < paradox::SystemStatus::kModules; i++) {
+    if (!(s.modulesSeen & (1UL << i))) continue;
+    uint8_t f = s.moduleFaults(i);
+    JsonObject o = mods.add<JsonObject>();
+    moduleName(i, buf, sizeof buf);
+    o["name"] = buf;
+    o["lost"] = (bool)(f & paradox::SystemStatus::kLost);
+    o["tamper"] = (bool)(f & paradox::SystemStatus::kTamper);
+    o["acLoss"] = (bool)(f & paradox::SystemStatus::kAcLoss);
+    o["battery"] = (bool)(f & paradox::SystemStatus::kBattery);
+    o["signal"] = s.moduleSignal(i);
+  }
 
   JsonArray parts = d["partitions"].to<JsonArray>();
   for (int i = 0; i < paradox::kPartitions; i++) {
@@ -782,7 +826,14 @@ void fillStatus(JsonDocument& d) {
     const auto& g = p.pgm(i);
     JsonObject o = pgms.add<JsonObject>();
     o["id"] = i + 1;
-    o["label"] = g.label;
+    o["label"] = pgmName(i);  // custom name, else panel label
+    o["panelLabel"] = g.label;
+    o["customLabel"] = pgmCustomLabel(i);
+    o["mode"] = zoneModeName(pgmMode(i));
+    o["enabled"] = pgmEnabled(i);
+    o["panelEnabled"] = pgmAutoShown(i);
+    if (p.pgmStatesKnown()) o["on"] = g.on;  // missing: this panel doesn't report it
+    else o["on"] = nullptr;
     o["tamper"] = g.tamper;
     o["supervision"] = g.rfSupervision;
     o["signal"] = g.signal;
@@ -836,6 +887,7 @@ void webBegin(paradox::Panel& p) {
   server.on("/api/config", HTTP_POST, handleSetConfig);
   server.on("/api/scan", HTTP_GET, handleScan);
   server.on("/api/zone", HTTP_POST, handleZone);
+  server.on("/api/pgm", HTTP_POST, handlePgm);
   // ---- HomeKit ----
   server.on("/api/homekit", HTTP_GET, [] {
     if (!auth()) return;
@@ -956,7 +1008,7 @@ void webBegin(paradox::Panel& p) {
   server.on("/api/zones/reset", HTTP_POST, [] {
     if (!auth()) return;
     zonesResetLocal();
-    reply(true, "All zone names and modes reset (panel labels and definitions apply)");
+    reply(true, "All zone and PGM names and modes reset (panel labels and definitions apply)");
   });
   server.on("/api/panel/disconnect", HTTP_POST, [] {
     if (!auth()) return;

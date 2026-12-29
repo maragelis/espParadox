@@ -38,10 +38,11 @@ th{color:var(--mute);font-weight:600;font-size:12px}td.flags .pill{margin-right:
 <div class="grid2" id="parts"></div>
 <div class="grid2">
  <div class="card"><h2>Panel</h2><dl id="panel"></dl></div>
- <div class="card"><h2>Troubles</h2><div id="troubles" class="mute">—</div></div>
+ <div class="card"><h2>Troubles</h2><div id="troubles" class="mute">—</div>
+  <h2 style="border-top:1px solid var(--line);margin-top:14px;padding-top:12px">Modules</h2><div id="modules" class="mute">—</div></div>
 </div>
 <div class="card"><h2>Zones</h2><div class="tablewrap"><table><thead><tr><th>#</th><th>Name</th><th>Type / area</th><th>State</th><th>Flags</th><th>Signal</th><th></th></tr></thead><tbody id="zones"></tbody></table></div></div>
-<details class="card fold" id="pgmCard"><summary><h2>PGM outputs</h2></summary><div class="tablewrap"><table><thead><tr><th>#</th><th>Label</th><th>Flags</th><th>Signal</th><th></th></tr></thead><tbody id="pgms"></tbody></table></div></details>
+<details class="card fold" id="pgmCard"><summary><h2>PGM outputs</h2></summary><div class="tablewrap"><table><thead><tr><th>#</th><th>Name</th><th>State</th><th>Flags</th><th>Signal</th><th></th></tr></thead><tbody id="pgms"></tbody></table></div></details>
 <div class="card"><h2>Events</h2><div class="tablewrap"><table><thead><tr><th>Time</th><th>Event</th><th>Group/Sub</th><th>Area</th></tr></thead><tbody id="events"></tbody></table></div></div>
 </main><div id="toast"></div>
 <script>
@@ -92,15 +93,19 @@ function render(s){
   ['Firmware',M.firmwareSlot?((M.firmwareSize/1048576).toFixed(2)+' MB of '+(M.firmwareSlot/1048576).toFixed(2)+' MB slot ('+Math.round(M.firmwareSize*100/M.firmwareSlot)+'%)'):'-'],
   ['Uptime',Math.floor(s.uptime/60)+' min']].flatMap(([k,v])=>[el('dt',{},k),el('dd',{},String(v))]));
  $('troubles').replaceChildren(...(s.troubles.length?s.troubles.map(t=>pill(t,'warn')):[document.createTextNode('No troubles')]));
+ {const M=s.modules||[],on=s.link.state==='online';$('modules').replaceChildren(...M.map(m=>{const f=[['lost','no contact','bad'],['tamper','tamper','bad'],['acLoss','AC loss','warn'],['battery','low battery','warn']].filter(x=>m[x[0]]);
+   return el('div',{style:'display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:3px 0'},el('span',{style:'min-width:140px;color:var(--fg)'},m.name),...(f.length?f.map(x=>pill(x[1],x[2])):[pill('OK','ok')]),m.signal?'signal '+m.signal+'/10':'')}),
+   el('div',{style:'font-size:12px;margin-top:4px'},M.length?'The panel does not list wired modules that work normally.':on?'No module problems. The panel does not list wired modules that work normally.':'Shown once the panel has answered.'))}
  $('zones').replaceChildren(...s.zones.filter(z=>z.enabled).map(z=>el('tr',{},el('td',{},String(z.id)),el('td',{},z.label),el('td',{class:'mute'},z.definitionName+' · '+areas(z.partitions)),
   el('td',{},z.alarm?pill('ALARM','bad'):z.open?pill('open','warn'):pill('closed','ok')),
   flags(z,[['bypassed','bypassed','info'],['tamper','tamper','bad'],['wasAlarm','was in alarm','bad'],['fireTrouble','fire loop','bad'],['lowBattery','low battery','warn'],['supervision','supervision','warn'],['shutdown','shutdown','bad'],['exitDelay','exit delay','info']]),
   el('td',{},z.signal?z.signal+'/10':'—'),
   el('td',{},el('button',{onclick:()=>act('bypass',{zone:z.id},'Toggle bypass on '+z.label+'?')},'Bypass')))));
  if(!s.zones.some(z=>z.enabled))$('zones').replaceChildren(el('tr',{},el('td',{colspan:'7',class:'mute'},(s.link.labelsValid||s.link.definitionsValid)?'No zones shown. Choose them on Settings, Zones.':'Zones appear once the panel has been read. You can also set them to Always on Settings, Zones.')));
- $('pgms').replaceChildren(...s.pgms.map(g=>el('tr',{},el('td',{},String(g.id)),el('td',{},g.label),
+ $('pgms').replaceChildren(...s.pgms.filter(g=>g.enabled).map(g=>el('tr',{},el('td',{},String(g.id)),el('td',{},g.label),el('td',{class:g.on===null?'mute':''},g.on===null?'not reported':g.on?pill('ON','info'):pill('off','')),
   flags(g,[['tamper','tamper','bad'],['supervision','supervision','warn']]),el('td',{},g.signal?g.signal+'/10':'—'),
   el('td',{},el('button',{onclick:()=>act('pgm_on',{pgm:g.id})},'On'),' ',el('button',{onclick:()=>act('pgm_off',{pgm:g.id})},'Off')))));
+ if(!s.pgms.some(g=>g.enabled))$('pgms').replaceChildren(el('tr',{},el('td',{colspan:'6',class:'mute'},s.link.labelsValid?'No outputs shown. Choose them on Settings, Zones.':'Outputs appear once the panel has been read.')));
  $('events').replaceChildren(...(s.events.length?s.events.map(e=>el('tr',{},el('td',{},e.time),el('td',{},e.text),el('td',{class:'mute'},e.group+'/'+e.sub),el('td',{},String(e.partition)))):[el('tr',{},el('td',{colspan:4,class:'mute'},'No events yet'))]));
 }
 async function load(){try{const r=await fetch('/api/status');if(r.ok)render(await r.json())}catch(e){$('link').textContent='bridge unreachable';$('link').className='pill bad'}}
@@ -377,7 +382,7 @@ dialog ul{list-style:none;padding:0;margin:12px 0}dialog li{padding:3px 0;color:
  <div class="actions"><button type="button" class="danger" id="reset">Reset to defaults</button></div>
 </fieldset>
 <fieldset data-tab="system"><legend>Backup</legend>
- <div class="hint" style="margin-bottom:8px">Download all bridge settings and zone names / modes / sensor types as a file, or restore them from one.
+ <div class="hint" style="margin-bottom:8px">Download all bridge settings and zone / PGM names, modes and sensor types as a file, or restore them from one.
  Settings are kept in flash and survive firmware updates - a backup is for replacing or resetting the board.
  <b>The file contains your passwords</b> (WiFi, web, MQTT, PC password) - keep it private.</div>
  <div class="actions"><a href="/api/config/backup"><button type="button">Download backup</button></a>
@@ -385,14 +390,20 @@ dialog ul{list-style:none;padding:0;margin:12px 0}dialog li{padding:3px 0;color:
  <button type="button" class="danger" id="restoreBtn">Restore backup</button></div>
 </fieldset>
 <fieldset data-tab="zones"><legend>Zones</legend>
+ <div class="actions" style="margin-bottom:10px"><button type="button" id="reread">Re-read panel configuration</button>
+ <button type="button" class="danger" id="zreset">Reset all zone and PGM names / modes</button></div>
  <div class="hint" style="margin-bottom:8px">Read from the panel and stored on the bridge only - the panel's programming is never changed.
  <b>Auto</b> follows the panel: hidden if the panel has the zone disabled, or gave no information about it. Set a missing zone to <b>Always</b>. Leave the name empty to use the panel's label.</div>
  <div id="cfgState" class="hint"></div>
  <div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%"><thead><tr>
  <th>#</th><th>Panel label</th><th>Panel definition</th><th>Area</th><th>Name on the bridge</th><th>Sensor</th><th>Show</th></tr></thead>
  <tbody id="zt"></tbody></table></div>
- <div class="actions" style="margin-top:10px"><button type="button" id="reread">Re-read panel configuration</button>
- <button type="button" class="danger" id="zreset">Reset all zone names / modes</button></div>
+</fieldset>
+<fieldset data-tab="zones"><legend>PGM outputs</legend>
+ <div class="hint" style="margin-bottom:8px"><b>Auto</b> shows the outputs on the panel's own board, and wireless outputs that have their own name or a signal. Set a missing output to <b>Always</b>. <b>Never</b> also blocks its commands.</div>
+ <div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%"><thead><tr>
+ <th>#</th><th>Panel label</th><th>Name on the bridge</th><th>Show</th></tr></thead>
+ <tbody id="gt"></tbody></table></div>
 </fieldset>
 <fieldset data-tab="system"><legend>Firmware update</legend>
  <div class="hint" style="margin-bottom:8px">Running v)HTML" FW_VERSION R"HTML(. Choose <code>firmware.bin</code> for this board type (from <code>.pio/build/&lt;board&gt;/</code>) - the bridge installs it and reboots. Settings are kept.</div>
@@ -563,14 +574,15 @@ load().then(()=>{formSnapshot=formState();updateDirty()}).catch(()=>show('Could 
 // ---- one Save for the whole page ----
 // Saves, in order: changed zone rows (no reboot), bridge settings (only if changed - reboots),
 // a new password (only if typed). Stops at the first error and opens that tab.
-const zoneEdits=new Map();
+const zoneEdits=new Map(),pgmEdits=new Map();
 let formSnapshot=null;
 function formState(){return new URLSearchParams(new FormData(f)).toString()}
 const pwEls=()=>['pwCurrent','pwNew','pwConfirm'].map(id=>document.getElementById(id));
 function dirtyParts(){
  const settings=formSnapshot!==null&&formState()!==formSnapshot;
  const pw=pwEls().some(e=>e.value);
- return {settings,zones:zoneEdits.size>0,pw,any:settings||zoneEdits.size>0||pw};
+ const zones=zoneEdits.size+pgmEdits.size>0;
+ return {settings,zones,pw,any:settings||zones||pw};
 }
 function updateDirty(){document.getElementById('saveAll').textContent=dirtyParts().any?'Save \u2022':'Save'}
 f.addEventListener('input',updateDirty);f.addEventListener('change',updateDirty);
@@ -605,7 +617,12 @@ async function saveAll(){
    if(!j.ok){showTab('zones');show('Zone '+id+': '+j.message,true);return}
    zoneEdits.delete(id);
   }
-  if(d.zones){done.push('zones');loadZones()}
+  for(const [id,g] of pgmEdits){
+   const j=await api('/api/pgm',new URLSearchParams({pgm:id,...g}));
+   if(!j.ok){showTab('zones');show('PGM '+id+': '+j.message,true);return}
+   pgmEdits.delete(id);
+  }
+  if(d.zones){done.push('zones and outputs');loadZones()}
   let rebooting=false;
   if(d.settings){
    const j=await api('/api/config',new URLSearchParams(new FormData(f)));
@@ -626,6 +643,10 @@ async function saveAll(){
 document.getElementById('saveAll').onclick=saveAll;
 const areaTxt=m=>[1,2].filter(a=>m&(1<<(a-1))).join(' + ');
 function cell(t){const td=document.createElement('td');td.style.cssText='padding:5px 6px;border-bottom:1px solid var(--line);white-space:nowrap';if(t!==undefined)td.append(t);return td}
+function modeSelect(z){  // z: a zone or a PGM output
+ const s=document.createElement('select');
+ for(const [v,t] of [['auto','Auto ('+(z.panelEnabled?'shown':'hidden')+')'],['enabled','Always'],['disabled','Never']]){const o=document.createElement('option');o.value=v;o.textContent=t;if(v===z.mode)o.selected=true;s.append(o)}
+ return s}
 let zonesTimer=null;
 async function loadZones(){
  clearTimeout(zonesTimer);
@@ -634,11 +655,18 @@ async function loadZones(){
  if(L.configReading||!(L.labelsValid||L.definitionsValid))zonesTimer=setTimeout(loadZones,3000);  // look again until the panel is read
  document.getElementById('cfgState').textContent=L.configReading?'Reading configuration from the panel…':
   L.definitionsValid?('Panel configuration loaded'+(L.configCached?' and cached on the bridge':'')+'.'):(L.labelsValid?'Zone names loaded. This panel model\'s zone definitions can\'t be read, so Auto shows the zones that have their own name in the panel.':'Panel configuration not read yet - zones on Auto stay hidden until it is.');
+ if(!pgmEdits.size)document.getElementById('gt').replaceChildren(...s.pgms.map(g=>{
+  const name=document.createElement('input');name.value=g.customLabel;name.maxLength=32;name.placeholder=g.panelLabel;
+  const mode=modeSelect(g),tr=document.createElement('tr');if(!g.enabled)tr.style.opacity=.55;
+  const track=()=>{const label=name.value.trim();
+   if(label===g.customLabel&&mode.value===g.mode)pgmEdits.delete(g.id);else pgmEdits.set(g.id,{label,mode:mode.value});
+   tr.classList.toggle('zdirty',pgmEdits.has(g.id));updateDirty()};
+  name.oninput=track;mode.onchange=track;
+  tr.append(cell(String(g.id)),cell(g.panelLabel),cell(name),cell(mode));return tr}));
  if(zoneEdits.size)return;  // don't overwrite unsaved changes
  document.getElementById('zt').replaceChildren(...s.zones.map(z=>{
   const name=document.createElement('input');name.value=z.customLabel;name.maxLength=32;name.placeholder=z.panelLabel;
-  const mode=document.createElement('select');
-  for(const [v,t] of [['auto','Auto ('+(z.panelEnabled?'shown':'hidden')+')'],['enabled','Always'],['disabled','Never']]){const o=document.createElement('option');o.value=v;o.textContent=t;if(v===z.mode)o.selected=true;mode.append(o)}
+  const mode=modeSelect(z);
   const sensor=document.createElement('select');
   for(const [v,t] of [['contact','Contact (door/window)'],['motion','Motion']]){const o=document.createElement('option');o.value=v;o.textContent=t;if(v===z.sensor)o.selected=true;sensor.append(o)}
   const tr=document.createElement('tr');if(!z.enabled)tr.style.opacity=.55;
@@ -675,8 +703,8 @@ async function reread(){
    const L=s.link;
    if(L.configFails!==before.configFails){fail('The panel did not give all the data. The names from before are kept.');loadZones();return}
    if(L.configReads!==before.configReads){
-    const unsaved=zoneEdits.size>0;loadZones();
-    rrShow(5,100,'Done. '+s.zones.filter(z=>z.enabled).length+' of '+s.zones.length+' zones are shown.'+(L.definitionsValid?'':' This panel model does not give its zone types and areas.')+(unsaved?' Your unsaved zone changes are kept.':''),'ok');return}
+    const unsaved=dirtyParts().zones;loadZones();
+    rrShow(5,100,'Done. '+s.zones.filter(z=>z.enabled).length+' of '+s.zones.length+' zones and '+s.pgms.filter(g=>g.enabled).length+' of '+s.pgms.length+' PGM outputs are shown.'+(L.definitionsValid?'':' This panel model does not give its zone types and areas.')+(unsaved?' Your unsaved changes are kept.':''),'ok');return}
    if(L.state!=='online')rrShow(part,pct,'The connection to the panel was lost. Waiting for it to come back...','');
    else if(!L.configReading){fail('Reading stopped before it was complete. The names from before are kept.');return}
    else{part=L.configPart;pct=Math.round(L.configDone*100/L.configTotal);rrShow(part,pct,'Reading '+RR[part].replace(/^./,c=>c.toLowerCase())+'... '+pct+'%','')}
@@ -687,7 +715,7 @@ async function reread(){
 }
 document.getElementById('reread').onclick=reread;rr('rrAgain').onclick=reread;
 rr('rrClose').onclick=()=>rr('rr').close();
-document.getElementById('zreset').onclick=()=>{if(confirm('Clear all zone names and modes on the bridge?'))post('/api/zones/reset').then(()=>{zoneEdits.clear();updateDirty();loadZones()})};
+document.getElementById('zreset').onclick=()=>{if(confirm('Clear all zone and PGM names and modes on the bridge?'))post('/api/zones/reset').then(()=>{zoneEdits.clear();pgmEdits.clear();updateDirty();loadZones()})};
 loadZones();
 document.getElementById('fwgo').onclick=()=>{
  const file=document.getElementById('fw').files[0],m=document.getElementById('fwmsg'),bar=document.getElementById('fwp');

@@ -80,4 +80,10 @@
 //   1.30.1 Settings, Smart home tab: only the chosen connection's block is shown, also after switching tabs;
 //          MQTT status and zone list update without a refresh; hidden fields can't block Save
 //   1.31.0 Re-read panel configuration: overlay with progress and result
-#define FW_VERSION "1.31.0"
+//   1.32.0 PGM outputs: only those the panel has are shown (Auto / Always / Never and a name on
+//          Settings, Zones); on / off state on panels that report it (firmware 6 or newer);
+//          console: pgms, read
+//   1.32.1 PGM on / off state also on the SP4000 (firmware 5.32)
+//   1.32.2 Settings, Zones: re-read and reset buttons at the top
+//   1.33.0 Main page: modules (no contact, tamper, AC loss, low battery, signal) below the troubles
+#define FW_VERSION "1.33.0"
