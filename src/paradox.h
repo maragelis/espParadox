@@ -4,7 +4,7 @@
 // Every message is 37 bytes; byte 36 is a simple checksum (sum of bytes 0-35)
 // on a direct connection. The PC side starts a session with 0x5F, initializes
 // it with 0x00, and then exchanges 0x30/0x40/0x50/... commands. The panel
-// also sends unsolicited 0xE0 live-event messages at any time.
+// also sends unsolicited 0xEx live-event messages at any time.
 
 #include <Arduino.h>
 #include <functional>

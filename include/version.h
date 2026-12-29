@@ -56,4 +56,5 @@
 //   1.20.3 /api/status streamed in 1 KB pieces (was one 18 KB String: ~40 KB RAM peak per request)
 //   1.20.4 Display frame buffer 8-bit (32 KB instead of 65 KB RAM)
 //   1.20.5 Manual: fixed garbled bridge address lines
-#define FW_VERSION "1.20.5"
+//   1.20.6 Live panel events were ignored while logged in (message type 0xE1 / 0xE2 instead of 0xE0)
+#define FW_VERSION "1.20.6"

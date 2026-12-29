@@ -416,7 +416,9 @@ void Panel::readSerial() {
 }
 
 void Panel::handleFrame(const uint8_t* m) {
-  if (m[0] == 0xE0) {  // live event, may arrive at any time
+  // Live event, may arrive at any time. The low digit holds flags: 0xE2 while a PC-password
+  // session is open, 0xE1 with a user code, + 4 with an alarm.
+  if ((m[0] & 0xF0) == 0xE0) {
     handleEvent(m);
     return;
   }
