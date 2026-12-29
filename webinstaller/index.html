@@ -22,6 +22,9 @@ h2{font-size:18px;margin:0 0 12px}
 .boards b{display:block}
 .boards span{color:var(--mute);font-size:14px}
 esp-web-install-button button[slot=activate]{font:inherit;font-weight:600;background:var(--accent);color:#fff;border:0;border-radius:8px;padding:11px 22px;cursor:pointer}
+.dl{display:flex;flex-wrap:wrap;gap:10px}
+.dl a{border:1px solid var(--accent);border-radius:8px;padding:9px 16px;font-weight:600;text-decoration:none}
+.dl a::before{content:"\2193\00a0"}
 .ver{color:var(--mute);font-size:14px;margin-top:10px}
 .warn{background:var(--warnbg);color:var(--warn);border-radius:8px;padding:10px 14px;font-size:15px}
 ol{padding-left:22px;margin:0}
@@ -57,6 +60,17 @@ footer{color:var(--mute);font-size:13px;margin-top:24px}
   <div class="ver">Firmware version <b>@VERSION@</b></div>
 </div>
 
+<div class="card" id="download">
+  <h2>Download the firmware</h2>
+  <p>To update a bridge that is already running, over WiFi: download the file for your board, then upload it on the bridge under <i>Settings → System → Firmware update</i>. Your settings are kept.</p>
+  <div class="dl">
+    <a href="ttgo-t-display/firmware.bin" download="paradox-bridge-@VERSION@-ttgo-t-display.bin">LilyGO TTGO T-Display</a>
+    <a href="esp32-generic/firmware.bin" download="paradox-bridge-@VERSION@-esp32-generic.bin">Any other ESP32 board</a>
+    <a href="esp32-s3/firmware.bin" download="paradox-bridge-@VERSION@-esp32-s3.bin">ESP32-S3 N16R8</a>
+  </div>
+  <div class="ver">Firmware version <b>@VERSION@</b>. For a new board use <b>Install</b> above: these files alone are not enough.</div>
+</div>
+
 <div class="card">
   <h2>Good to know</h2>
   <ol>
@@ -65,7 +79,7 @@ footer{color:var(--mute);font-size:13px;margin-top:24px}
     <li><b>"Failed to connect"?</b> Hold the board's <b>BOOT</b> button, tap <b>EN/RST</b>, release BOOT, and press Install again.</li>
     <li><b>After installing:</b> join the WiFi <code>ParadoxBridge</code> (password <code>paradox123</code>). The WiFi set-up page opens by itself; if not, open <code>http://192.168.4.1</code>. Choose your WiFi, and the page shows the bridge's new address.</li>
     <li><b>Then</b> go back to your own WiFi, open that address or <code>http://paradox.local</code>, log in with <code>admin</code> / <code>changeme</code> and <b>change the password</b>.</li>
-    <li><b>Later updates</b> also work over WiFi: download <a id="fwlink" href="ttgo-t-display/firmware.bin">firmware.bin</a> for your board and upload it on the bridge's <i>Settings → System → Firmware update</i>.</li>
+    <li><b>Later updates</b> also work over WiFi: see <a href="#download">Download the firmware</a>.</li>
   </ol>
 </div>
 
@@ -75,7 +89,6 @@ footer{color:var(--mute);font-size:13px;margin-top:24px}
 <script>
 document.querySelectorAll('input[name=board]').forEach(r => r.addEventListener('change', () => {
   document.getElementById('install').setAttribute('manifest', 'manifest-' + r.value + '.json');
-  document.getElementById('fwlink').href = r.value + '/firmware.bin';
 }));
 </script>
 </body>
