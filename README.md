@@ -52,7 +52,7 @@ press the BOOT button (GPIO0) and hold it for 10 seconds. Pressing it later does
 
 - **Display**: right button (GPIO35) cycles pages: connection → zones → events (→ HomeKit setup QR code + code while HomeKit is enabled).
   Left button (GPIO0) turns the backlight on or off.
-- **Web UI**: `http://paradox-<last IP number>.local/` (e.g. `paradox-84.local`; the IP suffix keeps two bridges apart), the station IP, or `http://192.168.4.1/`
+- **Web UI**: `http://paradox-<last IP number>.local/` (e.g. `paradox-84.local`; the IP suffix keeps two bridges apart), `http://paradox.local/` (the first bridge on the network), the station IP, or `http://192.168.4.1/`
   on the `ParadoxBridge` access point. Arm, disarm, bypass, PGM on/off, beep, and
   sync the panel clock.
 - **JSON API**: `GET /api/status`, `POST /api/action` (`action`, `partition`, `zone`, `pgm`),
@@ -159,6 +159,21 @@ Home app. HomeKit uses port 1201 (the web page stays on 80) and the HomeSpan lib
 (`min_spiffs.csv`, 2 × 1.9 MB), and a partition change can't be done over the air. Settings are
 kept, because their flash area doesn't move. OTA works again afterwards.
 
+## Second WiFi network (backup)
+
+**Settings → Network → Second WiFi network** is used when the main network can't be joined for
+15 seconds, at start-up or later. The bridge alternates between the two until one works, and
+opens its own `ParadoxBridge` access point after 45 seconds without either.
+
+On the second network it looks for the main one every 5 minutes and goes back when its signal is
+good (-75 dBm or better). If that fails, it waits longer each time, up to an hour. Not during BabyWare mode.
+
+- The second network always uses DHCP. A static IP only applies to the main network.
+- The network name (`paradox-84.local`) and MQTT topics keep the main network's number, so
+  nothing changes in Home Assistant.
+- MQTT, HomeKit and Homey only work if the second network can reach them, for example a second
+  access point on the same router. SMS alerts don't need WiFi.
+
 ## Static IP
 
 Go to **Settings → WiFi network → IP address**. **Automatic (DHCP)** is the default; **Static**
@@ -201,7 +216,10 @@ the panel answers. The cache is rewritten only when the panel's programming chan
 
 Zones the panel has disabled are hidden, and area 2 is hidden if no enabled zone uses it.
 On **Settings → Zones** each zone can get a name and a mode, stored on the bridge only:
-*Auto* follows the panel, *Always* shows it, *Never* hides it.
+*Auto* follows the panel, *Always* shows it, *Never* hides it. On *Auto* a zone stays hidden until the
+panel has been read. If the panel model's zone definitions can't be read, *Auto* shows the zones with
+their own name in the panel and hides those with a factory name ("Zone 09"). Hidden zones still
+trigger alarms and SMS alerts.
 Console: `zone 3 enabled Kitchen door`, `zone 7 disabled`, `reread`.
 
 ## Notes
@@ -213,3 +231,56 @@ Console: `zone 3 enabled Kitchen door`, `zone 7 disabled`, `reread`.
 - AC/DC/battery levels are shown as the raw 0-255 values the protocol reports.
 - `backup/original_flash_4MB.bin` is the board's firmware from before this project. To restore it:
   `python -m esptool --port COM3 write-flash 0 backup/original_flash_4MB.bin`
+
+## SMS alerts and calls (SIM800L)
+
+Optional SIM800L GSM modem on UART1 (T-Display and generic ESP32 boards), set up in *Settings → SMS*:
+
+- SMS to up to 4 numbers on alarm, tamper, AC failure and low panel battery; optionally on arm / disarm.
+- Rings the numbers on an alarm. Works without WiFi.
+- Text `STATUS` for the current state. `ARM pin`, `STAY pin`, `SLEEP pin` and `DISARM pin` are off by default.
+
+| SIM800L | Connect to |
+|---|---|
+| TXD | GPIO33 |
+| RXD | GPIO32 through 1 kΩ, plus 4.7 kΩ from RXD to GND |
+| VCC | Its own 4.0 V / 2 A supply with a 1000 µF capacitor. Never the ESP32's 3.3 V or 5 V pin. |
+| GND | Supply GND and ESP32 GND |
+
+It needs a 2G network and a SIM card with its PIN turned off. Details are in the bridge's manual (`/manual`).
+The modem driver has a PC test with a simulated modem: see `test/sim800/test_sim800.cpp`.
+
+## ESP32-S3 build (N16R8)
+
+For ESP32-S3 DevKitC-1 style boards with 16 MB flash and 8 MB PSRAM (N16R8). No screen support.
+Tested on a board: start-up, PSRAM and WiFi set-up. Not tested yet: the panel link and the SIM800L.
+
+| Connection | ESP32-S3 pin |
+|---|---|
+| Panel TX (5 V), **through the 1 kΩ / 2 kΩ divider** | GPIO4 (RX) |
+| Panel RX | GPIO5 (TX) |
+| SIM800L TXD | GPIO6 (RX) |
+| SIM800L RXD, through 1 kΩ plus 4.7 kΩ to GND | GPIO7 (TX) |
+
+The pins can be changed in Settings. GPIO26-37 are used by the flash and PSRAM and are not offered.
+Connect the USB port marked "UART" or "COM" for uploading and the console (115200 baud):
+
+```
+python -m platformio run -e esp32-s3 -t upload --upload-port COMx
+```
+
+A settings backup from another board can be restored here; the pins of this board are kept.
+
+The RGB LED on the board shows the status (*Settings → System → Status LED*: on/off, what it shows, brightness, pin):
+
+| LED | Meaning |
+|---|---|
+| Green | Disarmed, all zones closed; blinking: a zone is open |
+| Red | Armed; blinking fast: alarm |
+| Orange, fast | Entry or exit delay |
+| Yellow, slow | No connection to the panel |
+| Blue | Joining WiFi; blinking: the `ParadoxBridge` access point is open |
+| Purple | BabyWare mode or firmware update |
+| White, fast | Reset button held |
+
+Silent alarms are never shown.

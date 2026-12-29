@@ -7,6 +7,7 @@
 struct Settings {
   // WiFi
   String wifiSsid, wifiPassword;
+  String wifi2Ssid, wifi2Password;  // second network (always DHCP), empty = none
   String apSsid, apPassword;
   String hostname;
   // IP address: DHCP or static
@@ -24,6 +25,11 @@ struct Settings {
   String ntpServer, tz;
   // Board
   bool displayEnabled;  // TTGO T-Display screen + buttons; off for other ESP32 boards
+  // RGB status LED (ESP32-S3 boards)
+  bool ledEnabled;
+  uint8_t ledMode;        // 1 = without the armed state, 2 = everything
+  uint8_t ledPin;         // 48 or 38
+  uint8_t ledBrightness;  // 0 = low, 1 = medium, 2 = high
   // MQTT
   bool mqttEnabled;
   String mqttHost;
@@ -41,6 +47,15 @@ struct Settings {
   // Apple HomeKit (mutually exclusive with MQTT)
   bool homekitEnabled;
   String homekitCode;      // 8-digit setup code, generated on first start
+  // SIM800L GSM modem
+  bool gsmEnabled;
+  uint8_t gsmRxPin, gsmTxPin;
+  String gsmNumbers;     // "+30..., +30..." (alerts go to these, commands come from these)
+  bool gsmCall;          // ring the numbers on alarm
+  bool gsmArmEvents;     // SMS on arm / disarm
+  bool gsmStatusCmd;     // answer STATUS
+  bool gsmControl;       // accept arm / disarm by SMS
+  String gsmPin;         // PIN for those commands
   // OTA
   bool otaNetwork;        // ArduinoOTA (PlatformIO network upload)
 };

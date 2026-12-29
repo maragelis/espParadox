@@ -1,4 +1,5 @@
 #pragma once
+#include <sdkconfig.h>  // CONFIG_IDF_TARGET_... (chip selection below)
 // ============================================================================
 //  Factory defaults - used only on a new board or after "Reset to defaults".
 //  On first boot every value is stored in flash; from then on the saved values
@@ -17,6 +18,8 @@
 // so the bridge stays reachable.
 #define WIFI_SSID      ""
 #define WIFI_PASSWORD  ""
+#define WIFI2_SSID     ""              // second network, used when the first one fails ("" = none)
+#define WIFI2_PASSWORD ""
 #define AP_SSID        "ParadoxBridge"
 #define AP_PASSWORD    "paradox123"      // at least 8 characters
 #define HOSTNAME       "paradox"         // -> http://paradox-<last IP number>.local (e.g. paradox-84.local)
@@ -36,8 +39,13 @@
 // ---- Paradox panel serial port ---------------------------------------------
 // The panel's serial connector is 5 V TTL. The ESP32 is NOT 5 V tolerant:
 // put a voltage divider (e.g. 1k from panel TX, 2k to GND) on the RX line.
+#if CONFIG_IDF_TARGET_ESP32S3
+#define PARADOX_RX_PIN  4      // ESP32-S3 RX <- panel TX
+#define PARADOX_TX_PIN  5      // ESP32-S3 TX -> panel RX
+#else
 #define PARADOX_RX_PIN  27     // ESP32 RX  <- panel TX
 #define PARADOX_TX_PIN  26     // ESP32 TX  -> panel RX
+#endif
 #define PARADOX_BAUD    9600   // fixed by the protocol (9600 8N1)
 
 // PC password, panel section [911] (factory default 0000). Used to log in
@@ -81,6 +89,22 @@
 // ---- Apple HomeKit (built in, HomeSpan) - only one of MQTT / HomeKit can be on ----
 #define HOMEKIT_ENABLED     0
 
+// ---- SIM800L GSM modem: SMS alerts, call on alarm, SMS commands --------------
+#define GSM_ENABLED       0
+#if CONFIG_IDF_TARGET_ESP32S3
+#define GSM_RX_PIN        6           // ESP32-S3 RX <- SIM800L TXD
+#define GSM_TX_PIN        7           // ESP32-S3 TX -> SIM800L RXD (through a divider: 2.8 V logic)
+#else
+#define GSM_RX_PIN        33          // ESP32 RX <- SIM800L TXD
+#define GSM_TX_PIN        32          // ESP32 TX -> SIM800L RXD (through a divider: 2.8 V logic)
+#endif
+#define GSM_NUMBERS       ""          // up to 4, international format: "+30..., +30..."
+#define GSM_CALL          1           // ring the numbers when an alarm starts
+#define GSM_ARM_EVENTS    0           // also text every arm / disarm
+#define GSM_STATUS_CMD    1           // answer the text STATUS
+#define GSM_CONTROL       0           // accept arm / disarm texts (needs GSM_PIN)
+#define GSM_PIN           ""          // 4-8 digits
+
 // ---- OTA firmware updates --------------------------------------------------
 // Web upload (Settings page) is always available behind the web login.
 // Network upload from PlatformIO (ArduinoOTA, password = web password):
@@ -93,6 +117,24 @@
 #ifndef DISPLAY_ENABLED   // the esp32-generic build sets it to 0 (platformio.ini)
 #define DISPLAY_ENABLED   0
 #endif
+
+// 0 = this build has no display code at all (ESP32-S3)
+#if CONFIG_IDF_TARGET_ESP32S3
+#define HAS_DISPLAY       0
+#else
+#define HAS_DISPLAY       1
+#endif
+
+// RGB status LED on the ESP32-S3 boards (colours: src/ledcolor.h)
+#if CONFIG_IDF_TARGET_ESP32S3
+#define HAS_RGB_LED       1
+#else
+#define HAS_RGB_LED       0
+#endif
+#define LED_ENABLED       1
+#define LED_MODE          2     // 1 = without the armed state, 2 = everything
+#define LED_PIN           48    // 48 on most boards, 38 on the DevKitC-1 v1.1
+#define LED_BRIGHTNESS    1     // 0 = low, 1 = medium, 2 = high
 
 // T-Display buttons (only used when the display is enabled)
 #define BUTTON_PAGE       35   // next display page

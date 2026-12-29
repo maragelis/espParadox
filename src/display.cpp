@@ -1,8 +1,19 @@
 #include "display.h"
 
+#include "config.h"
+
+#if !HAS_DISPLAY  // boards without a screen: nothing to do
+
+void displayBegin() {}
+void displayLoop(const paradox::Panel&) {}
+void displayMessage(const char*) {}
+void displayFreeze(const char*, const char*) {}
+void displayProgress(const char*, int) {}
+
+#else
+
 #include <TFT_eSPI.h>
 
-#include "config.h"
 #include "events.h"
 #include "homekit.h"
 #include "net.h"
@@ -88,7 +99,7 @@ void drawConnection(const paradox::Panel& p) {
 
   // --- WiFi
   if (n.staConnected) {
-    row(y, "WiFi", n.ssid + "  " + String(n.rssi) + "dBm", TFT_GREEN);
+    row(y, "WiFi", n.ssid + "  " + String(n.rssi) + "dBm", n.onSecond ? TFT_YELLOW : TFT_GREEN);
     y += 16;
     row(y, "IP", n.ip, TFT_CYAN);
     y += 16;
@@ -343,3 +354,5 @@ void displayLoop(const paradox::Panel& panel) {
   }
   spr.pushSprite(0, 0);
 }
+
+#endif  // HAS_DISPLAY

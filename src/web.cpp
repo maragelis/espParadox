@@ -12,11 +12,14 @@
 #include "display.h"
 
 String memBootLog();  // main.cpp: free memory after each start-up step
+#include "alarmlock.h"
+#include "gsm.h"
 #include "homekit.h"
 #include "passthrough.h"
 #include "mqtt.h"
 #include "ota.h"
 #include "settings.h"
+#include "shortname.h"
 #include "version.h"
 #include <Update.h>
 #include "manual_html.h"
@@ -92,9 +95,12 @@ void handleGetConfig() {
   JsonDocument d;
   d["wifiSsid"] = cfg.wifiSsid;
   d["wifiPasswordSet"] = cfg.wifiPassword.length() > 0;
+  d["wifi2Ssid"] = cfg.wifi2Ssid;
+  d["wifi2PasswordSet"] = cfg.wifi2Password.length() > 0;
   d["apSsid"] = cfg.apSsid;
   d["apPasswordSet"] = cfg.apPassword.length() > 0;
   d["hostname"] = cfg.hostname;
+  d["shortName"] = shortName();
   d["networkName"] = netHostname();  // hostname + "-" + last IP number
   d["staticIp"] = cfg.staticIp;
   d["ip"] = cfg.ip;
@@ -106,6 +112,7 @@ void handleGetConfig() {
     NetInfo ni = netInfo();  // what the bridge uses right now (for "Use current values")
     JsonObject cur = d["current"].to<JsonObject>();
     cur["connected"] = ni.staConnected;
+    cur["second"] = ni.onSecond;
     cur["ip"] = ni.ip;
     cur["subnet"] = ni.subnet;
     cur["gateway"] = ni.gateway;
@@ -121,6 +128,12 @@ void handleGetConfig() {
   d["readLabels"] = cfg.readLabels;
   d["ntpServer"] = cfg.ntpServer;
   d["tz"] = cfg.tz;
+  d["hasLed"] = (bool)HAS_RGB_LED;
+  d["ledEnabled"] = cfg.ledEnabled;
+  d["ledMode"] = cfg.ledMode;
+  d["ledPin"] = cfg.ledPin;
+  d["ledBrightness"] = cfg.ledBrightness;
+  d["hasDisplay"] = (bool)HAS_DISPLAY;
   d["displayEnabled"] = cfg.displayEnabled;
   d["mqttEnabled"] = cfg.mqttEnabled;
   d["integration"] = cfg.homekitEnabled ? "homekit" : cfg.mqttEnabled ? "mqtt" : "none";
@@ -139,6 +152,15 @@ void handleGetConfig() {
   d["haDiscovery"] = cfg.haDiscovery;
   d["haPrefix"] = cfg.haPrefix;
   d["mqttStatus"] = mqttStatus();
+  d["gsmEnabled"] = cfg.gsmEnabled;
+  d["gsmRxPin"] = cfg.gsmRxPin;
+  d["gsmTxPin"] = cfg.gsmTxPin;
+  d["gsmNumbers"] = cfg.gsmNumbers;
+  d["gsmCall"] = cfg.gsmCall;
+  d["gsmArmEvents"] = cfg.gsmArmEvents;
+  d["gsmStatusCmd"] = cfg.gsmStatusCmd;
+  d["gsmControl"] = cfg.gsmControl;
+  d["gsmPinSet"] = cfg.gsmPin.length() > 0;
   d["otaNetwork"] = cfg.otaNetwork;
   d["version"] = FW_VERSION;
   // Valid UART pins with the display on (T-Display) and off (other boards).
@@ -168,7 +190,10 @@ bool parseNum(String s, long lo, long hi, long& out) {
 }
 
 void applySettings(const Settings& n, const char* how) {
-  cfg = n;
+  {
+    AlarmLock lock;  // the alarm task reads the login and SMS settings
+    cfg = n;
+  }
   settingsSave();
   Serial.printf("[settings] %s, rebooting\n", how);
   restartAtMs = millis() + 1500;
@@ -191,6 +216,9 @@ void handleSetConfig() {
   n.wifiSsid = arg("wifiSsid");
   secret("wifiPassword", n.wifiPassword);
   if (server.arg("wifiPasswordClear") == "on") n.wifiPassword = "";
+  n.wifi2Ssid = arg("wifi2Ssid");
+  secret("wifi2Password", n.wifi2Password);
+  if (server.arg("wifi2PasswordClear") == "on" || n.wifi2Ssid.isEmpty()) n.wifi2Password = "";
   n.apSsid = arg("apSsid");
   secret("apPassword", n.apPassword);
   n.hostname = arg("hostname");
@@ -210,7 +238,7 @@ void handleSetConfig() {
   n.readLabels = server.arg("readLabels") == "on";
   n.ntpServer = arg("ntpServer");
   n.tz = arg("tz");
-  n.displayEnabled = server.arg("displayEnabled") == "on";
+  n.displayEnabled = HAS_DISPLAY && server.arg("displayEnabled") == "on";
   String integ = arg("integration");  // none | mqtt | homekit - only one at a time
   n.mqttEnabled = integ == "mqtt";
   n.homekitEnabled = integ == "homekit";
@@ -231,10 +259,33 @@ void handleSetConfig() {
   n.haPrefix = arg("haPrefix");
   while (n.haPrefix.endsWith("/")) n.haPrefix.remove(n.haPrefix.length() - 1);
   n.otaNetwork = server.arg("otaNetwork") == "on";
+  n.gsmEnabled = server.arg("gsmEnabled") == "on";
+  n.gsmCall = server.arg("gsmCall") == "on";
+  n.gsmArmEvents = server.arg("gsmArmEvents") == "on";
+  n.gsmStatusCmd = server.arg("gsmStatusCmd") == "on";
+  n.gsmControl = server.arg("gsmControl") == "on";
+  secret("gsmPin", n.gsmPin);  // empty = keep
+  {
+    bool ok;
+    String list = gsmNormalizeNumbers(arg("gsmNumbers"), ok);
+    if (!ok) return reply(false, "SMS: up to 4 phone numbers with country code, separated by commas, e.g. +306912345678");
+    n.gsmNumbers = list;
+    long p;
+    if (parseNum(arg("gsmRxPin"), 0, 48, p)) n.gsmRxPin = p;
+    if (parseNum(arg("gsmTxPin"), 0, 48, p)) n.gsmTxPin = p;
+  }
+
+  {
+    long v;
+    n.ledEnabled = server.arg("ledEnabled") == "on";
+    if (parseNum(arg("ledMode"), 1, 2, v)) n.ledMode = v;
+    if (parseNum(arg("ledPin"), 0, 48, v)) n.ledPin = v;
+    if (parseNum(arg("ledBrightness"), 0, 2, v)) n.ledBrightness = v;
+  }
 
   long rx, tx, mport;
-  if (!parseNum(arg("rxPin"), 0, 39, rx)) return reply(false, "Invalid RX pin");
-  if (!parseNum(arg("txPin"), 0, 39, tx)) return reply(false, "Invalid TX pin");
+  if (!parseNum(arg("rxPin"), 0, 48, rx)) return reply(false, "Invalid RX pin");
+  if (!parseNum(arg("txPin"), 0, 48, tx)) return reply(false, "Invalid TX pin");
   if (!parseNum(arg("mqttPort"), 1, 65535, mport)) return reply(false, "MQTT port must be 1-65535");
   n.rxPin = rx;
   n.txPin = tx;
@@ -302,6 +353,16 @@ void handleRestore() {
   if (d["type"] != "espParadox-backup") return reply(false, "That file isn't a Paradox bridge backup");
   Settings n = cfg;
   settingsFromJson(d["settings"].as<JsonObjectConst>(), n);
+  // Backup from another board type: its pins may not exist here, keep this board's.
+  n.displayEnabled = HAS_DISPLAY && n.displayEnabled;
+  if (!settingsRxPinValid(n.rxPin, n.displayEnabled) || !settingsTxPinValid(n.txPin, n.displayEnabled)) {
+    n.rxPin = cfg.rxPin;
+    n.txPin = cfg.txPin;
+  }
+  if (!settingsRxPinValid(n.gsmRxPin, n.displayEnabled) || !settingsTxPinValid(n.gsmTxPin, n.displayEnabled)) {
+    n.gsmRxPin = cfg.gsmRxPin;
+    n.gsmTxPin = cfg.gsmTxPin;
+  }
   if (const char* err = settingsValidate(n)) return reply(false, (String("Backup not restored: ") + err).c_str());
   int zonesRestored = 0;
   for (JsonObjectConst o : d["zones"].as<JsonArrayConst>()) {
@@ -380,9 +441,16 @@ void handleZone() {
   reply(true, "Zone saved (on the bridge only)");
 }
 
-void handleScan() {
-  if (!auth()) return;
+String scanJson() {
+  if (WiFi.status() != WL_CONNECTED && cfg.wifiSsid.length()) {
+    WiFi.disconnect(false, false);  // no scan is possible during a join; netLoop() joins again
+    delay(100);
+  }
   int n = WiFi.scanNetworks();  // blocks ~2-3 s
+  if (n == WIFI_SCAN_RUNNING) {  // netLoop() is looking for the main network: scan after that
+    for (int i = 0; i < 80 && WiFi.scanComplete() == WIFI_SCAN_RUNNING; i++) delay(100);
+    n = WiFi.scanNetworks();
+  }
   JsonDocument d;
   JsonArray arr = d.to<JsonArray>();
   for (int i = 0; i < n; i++) {
@@ -398,7 +466,88 @@ void handleScan() {
   WiFi.scanDelete();
   String s;
   serializeJson(d, s);
+  return s;
+}
+
+void handleScan() {
+  if (!auth()) return;
+  server.send(200, "application/json", scanJson());
+}
+
+// ---- First set-up page (captive portal) --------------------------------------
+// On the bridge's own access point only. Without login only until a network is saved
+// (see netSetup()); afterwards the page just points to the settings behind the login.
+
+String setupScan;           // network list made at start-up
+bool setupSkipped = false;  // "Continue without WiFi" (until the next reboot)
+
+bool viaAp() { return server.client().localIP() == WiFi.softAPIP(); }
+bool setupOpen() { return viaAp() && netSetup().state == SetupState::Open; }
+bool setupRunning() { return viaAp() && netSetup().state != SetupState::Locked; }
+
+void toSetupPage() {
+  server.sendHeader("Location", "http://" + WiFi.softAPIP().toString() + "/setup");
+  server.sendHeader("Cache-Control", "no-store");
+  server.send(302, "text/plain", "");
+}
+
+// A request on the access point for another site: the phone checking for internet access.
+bool foreignHost() {
+  String h = server.hostHeader();
+  int colon = h.indexOf(':');
+  if (colon >= 0) h.remove(colon);
+  return viaAp() && h != WiFi.softAPIP().toString();
+}
+
+void handleSetupPage() {
+  if (!viaAp()) {
+    server.sendHeader("Location", "/settings");
+    return server.send(302, "text/plain", "");
+  }
+  server.sendHeader("Cache-Control", "no-store");
+  server.send_P(200, "text/html", kSetupHtml);
+}
+
+void handleSetupInfo() {
+  if (!viaAp()) return reply(false, "Only on the bridge's own access point");
+  JsonDocument d;
+  NetSetup st = netSetup();
+  d["state"] = st.state == SetupState::Open      ? "open"
+               : st.state == SetupState::Joining ? "joining"
+               : st.state == SetupState::Joined  ? "joined"
+                                                 : "locked";
+  if (st.state != SetupState::Locked) {
+    d["ssid"] = st.ssid;
+    d["error"] = st.error;
+  }
+  if (st.state == SetupState::Joined && WiFi.status() == WL_CONNECTED) {
+    d["ip"] = WiFi.localIP().toString();
+    d["name"] = netHostname() + ".local";
+    d["shortName"] = shortName();
+  }
+  d["hostname"] = cfg.hostname;
+  d["ap"] = cfg.apSsid;
+  String s;
+  serializeJson(d, s);
+  server.sendHeader("Cache-Control", "no-store");
   server.send(200, "application/json", s);
+}
+
+void handleSetupScan() {
+  if (!setupOpen()) return reply(false, "Log in to change the WiFi settings");
+  if (setupScan.length() < 3 || server.hasArg("fresh")) setupScan = scanJson();
+  server.send(200, "application/json", setupScan);
+}
+
+void handleSetupSave() {
+  if (!setupOpen()) return reply(false, "Log in to change the WiFi settings");
+  Settings n = cfg;
+  n.wifiSsid = server.arg("ssid");
+  n.wifiPassword = server.arg("password");
+  if (n.wifiSsid.isEmpty()) return reply(false, "Enter the network name");
+  if (const char* err = settingsValidate(n)) return reply(false, err);
+  reply(true, "Joining");
+  netSetupJoin(n.wifiSsid, n.wifiPassword);  // saved once it works
 }
 
 }  // namespace
@@ -508,6 +657,7 @@ void fillStatus(JsonDocument& d) {
   JsonObject wifi = d["wifi"].to<JsonObject>();
   wifi["connected"] = n.staConnected;
   wifi["ssid"] = n.ssid;
+  wifi["second"] = n.staConnected && n.onSecond;
   wifi["ip"] = n.ip;
   wifi["rssi"] = n.rssi;
   wifi["ap"] = n.apActive;
@@ -591,7 +741,7 @@ void fillStatus(JsonDocument& d) {
     o["mode"] = zoneModeName(zoneMode(i));
     o["sensor"] = zoneSensorName(zoneSensor(i));
     o["enabled"] = zoneEnabled(i);
-    o["panelEnabled"] = z.panelEnabled();
+    o["panelEnabled"] = zoneAutoShown(i);
     o["definition"] = z.definition;
     o["definitionName"] = paradox::zoneDefinitionName(z.definition);
     o["partitions"] = z.partitionMask();
@@ -653,7 +803,14 @@ void fillStatus(JsonDocument& d) {
 
 void webBegin(paradox::Panel& p) {
   panel = &p;
+  server.on("/setup", HTTP_GET, handleSetupPage);
+  server.on("/api/setup", HTTP_GET, handleSetupInfo);
+  server.on("/api/setup", HTTP_POST, handleSetupSave);
+  server.on("/api/setup/scan", HTTP_GET, handleSetupScan);
+  if (cfg.wifiSsid.isEmpty()) setupScan = scanJson();  // before anyone joins: a scan disturbs the access point
   server.on("/", HTTP_GET, [] {
+    if (server.hasArg("nowifi")) setupSkipped = true;
+    if (foreignHost() || (setupRunning() && !setupSkipped)) return toSetupPage();
     if (!auth()) return;
     server.send_P(200, "text/html", kIndexHtml);
   });
@@ -709,6 +866,30 @@ void webBegin(paradox::Panel& p) {
     if (!cfg.homekitEnabled) return reply(false, "HomeKit is off");
     homekitNewCode();
     reply(true, "New setup code created");
+  });
+  // ---- SMS modem ----
+  server.on("/api/gsm", HTTP_GET, [] {
+    if (!auth()) return;
+    GsmInfo g = gsmInfo();
+    JsonDocument d;
+    d["enabled"] = g.enabled;
+    d["ready"] = g.ready;
+    d["registered"] = g.registered;
+    d["signal"] = g.signal;
+    d["queued"] = g.queued;
+    d["sent"] = g.sent;
+    d["failed"] = g.failed;
+    d["locked"] = g.locked;
+    d["status"] = g.status;
+    String s;
+    serializeJson(d, s);
+    server.send(200, "application/json", s);
+  });
+  server.on("/api/gsm/test", HTTP_POST, [] {
+    if (!auth()) return;
+    String m;
+    bool ok = gsmTest(server.arg("call") == "1", m);
+    reply(ok, m.c_str());
   });
   // Old Home Assistant discovery entries (other Paradox integrations / earlier bridges)
   server.on("/api/mqtt/ha-scan", HTTP_GET, [] {
@@ -800,7 +981,10 @@ void webBegin(paradox::Panel& p) {
     reply(true, "Rebooting.");
     restartAtMs = millis() + 1000;
   });
-  server.onNotFound([] { server.send(404, "text/plain", "not found"); });
+  server.onNotFound([] {
+    if (foreignHost()) return toSetupPage();
+    server.send(404, "text/plain", "not found");
+  });
   server.begin();
 }
 

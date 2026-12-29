@@ -54,7 +54,7 @@ struct Zone {
   uint8_t options = 0;               // raw options byte from the panel
 
   bool definitionKnown() const { return definition != kDefUnknown; }
-  // Enabled in the panel? Unknown definitions count as enabled.
+  // Enabled in the panel? Only meaningful if definitionKnown(); see zoneAutoShown().
   bool panelEnabled() const { return definition != 0; }
   // Partition membership (bit 0 = area 1, bit 1 = area 2); defaults to area 1.
   uint8_t partitionMask() const { return (partitionRaw & 0x03) ? (partitionRaw & 0x03) : 0x01; }
@@ -147,10 +147,43 @@ struct Event {
   uint8_t serial[4];
 };
 
-class Panel {
+// Everything the rest of the program can see of the panel. Plain data, copied in one go.
+struct PanelData {
+  LinkState state_ = LinkState::Disconnected;
+  char lastError_[64] = "";
+  char lastAction_[64] = "";
+  bool systemAlarm_ = false;
+  bool stopped_ = false;      // disconnected by the user
+  bool passthrough_ = false;  // serial port lent to BabyWare
+  uint8_t loginUser_ = 0, loginAreas_ = 0;
+  uint32_t lastRxMs_ = 0;
+  int configBlock_ = 1 << 20;  // block being read; >= kConfigBlocks = not reading
+  bool labelsValid_ = false, definitionsValid_ = false;
+  uint32_t configReads_ = 0;  // complete configuration reads so far
+  PanelInfo info_;
+  SystemStatus sys_;
+  Zone zones_[kZones];
+  Pgm pgms_[kPgms];
+  Partition partitions_[kPartitions];
+  char users_[kUsers][kLabelLen + 1];
+  Event events_[kMaxEvents];
+  int eventHead_ = 0, eventCount_ = 0;
+  uint32_t eventTotal_ = 0;  // events so far (never wraps back, unlike eventCount_)
+  uint32_t framesRx_ = 0, framesTx_ = 0, checksumErrors_ = 0;
+  uint32_t countersResetMs_ = 0;  // frame counters restart every kCounterWindowMs
+};
+
+// Used in two ways:
+//   - driver: begin() + loop(), owned by the alarm task, onEvent called there
+//   - view:   attach(driver) + sync(), for everything in loop(). Getters read the view's own
+//             copy; commands are passed on to the driver. onEvent / onConfigRead are called
+//             from sync(), so slow work there doesn't hold up the driver.
+class Panel : private PanelData {
  public:
   void begin(HardwareSerial& port);
   void loop();
+  void attach(Panel& driver);
+  void sync();
 
   // --- Control (0x40 Perform Action). Partition 0/1, zone 0-31, pgm 0-15.
   // Return false if the panel is not online or the queue is full.
@@ -257,18 +290,15 @@ class Panel {
   void dump(const char* dir, const uint8_t* m);
 
   HardwareSerial* port_ = nullptr;
-  LinkState state_ = LinkState::Disconnected;
+  Panel* driver_ = nullptr;  // set = this is a view
+  uint32_t seenEvents_ = 0, seenConfigReads_ = 0;
+  template <typename F>
+  bool viaDriver(F f);
   Pending pending_ = Pending::None;
   uint8_t pendingFrame_[kMsgLen];
   char pendingDesc_[32] = "";
-  uint32_t sentAtMs_ = 0, lastReplyMs_ = 0, nextAttemptMs_ = 0, lastRxMs_ = 0;
+  uint32_t sentAtMs_ = 0, lastReplyMs_ = 0, nextAttemptMs_ = 0;
   uint8_t timeouts_ = 0;
-  char lastError_[64] = "";
-  char lastAction_[64] = "";
-  bool systemAlarm_ = false;
-  bool stopped_ = false;  // disconnected by the user
-  bool passthrough_ = false;  // serial port lent to BabyWare
-  uint8_t loginUser_ = 0, loginAreas_ = 0;
   // Login refusals in a row. The bridge stops retrying (needs Connect) so it never
   // keeps hammering the panel with a wrong code / password.
   uint8_t refusals_ = 0;
@@ -299,24 +329,9 @@ class Panel {
   int qHead_ = 0, qCount_ = 0;
 
   uint8_t statusPage_ = 0;
-  int configBlock_ = kConfigBlocks;
   bool configBlockFailed_ = false;
   uint8_t configRetries_ = 0;  // retries of the current config block
-  bool labelsValid_ = false, definitionsValid_ = false;
   uint8_t defBuf_[kDefBlocks * 32];
-
-  PanelInfo info_;
-  SystemStatus sys_;
-  Zone zones_[kZones];
-  Pgm pgms_[kPgms];
-  Partition partitions_[kPartitions];
-  char users_[kUsers][kLabelLen + 1];
-
-  Event events_[kMaxEvents];
-  int eventHead_ = 0, eventCount_ = 0;
-
-  uint32_t framesRx_ = 0, framesTx_ = 0, checksumErrors_ = 0;
-  uint32_t countersResetMs_ = 0;  // frame counters restart every kCounterWindowMs
 };
 
 }  // namespace paradox

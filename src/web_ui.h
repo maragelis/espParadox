@@ -71,7 +71,7 @@ function render(s){
   $('pt').textContent=p.connected?('BabyWare connected ('+p.client+')'):('BabyWare mode - waiting ('+Math.ceil(p.secondsLeft/60)+' min)');
   $('bwBanner').hidden=!p.enabled;}
  $('ram').className='pill '+(M.heapMin<25000?'bad':M.heapMin<50000?'warn':'ok');
- $('wifi').textContent=(s.wifi.connected?s.wifi.ssid+' '+s.wifi.ip+' ('+s.wifi.rssi+' dBm)':'')+(s.wifi.ap?'  AP '+s.wifi.apIp:'');
+ $('wifi').textContent=(s.wifi.connected?s.wifi.ssid+(s.wifi.second?' (second network) ':' ')+s.wifi.ip+' ('+s.wifi.rssi+' dBm)':'')+(s.wifi.ap?'  AP '+s.wifi.apIp:'');
  $('parts').replaceChildren(...s.partitions.filter(p=>p.inUse).map(p=>{
   const st=p.alarm?pill('ALARM','bad'):p.armed?pill(p.mode.toUpperCase(),'warn'):pill('DISARMED','ok');
   const fl=[];for(const [k,t] of [['ready','ready'],['entryDelay','entry delay'],['exitDelay','exit delay'],['alarmMemory','alarm memory'],['zoneBypassed','bypass active'],['bell','bell'],['stayD','StayD'],['forceArmed','force armed']])if(p[k])fl.push(pill(t,'info'));
@@ -97,6 +97,7 @@ function render(s){
   flags(z,[['bypassed','bypassed','info'],['tamper','tamper','bad'],['wasAlarm','was in alarm','bad'],['fireTrouble','fire loop','bad'],['lowBattery','low battery','warn'],['supervision','supervision','warn'],['shutdown','shutdown','bad'],['exitDelay','exit delay','info']]),
   el('td',{},z.signal?z.signal+'/10':'—'),
   el('td',{},el('button',{onclick:()=>act('bypass',{zone:z.id},'Toggle bypass on '+z.label+'?')},'Bypass')))));
+ if(!s.zones.some(z=>z.enabled))$('zones').replaceChildren(el('tr',{},el('td',{colspan:'7',class:'mute'},(s.link.labelsValid||s.link.definitionsValid)?'No zones shown. Choose them on Settings, Zones.':'Zones appear once the panel has been read. You can also set them to Always on Settings, Zones.')));
  $('pgms').replaceChildren(...s.pgms.map(g=>el('tr',{},el('td',{},String(g.id)),el('td',{},g.label),
   flags(g,[['tamper','tamper','bad'],['supervision','supervision','warn']]),el('td',{},g.signal?g.signal+'/10':'—'),
   el('td',{},el('button',{onclick:()=>act('pgm_on',{pgm:g.id})},'On'),' ',el('button',{onclick:()=>act('pgm_off',{pgm:g.id})},'Off')))));
@@ -150,6 +151,7 @@ button.primary{background:var(--info);border-color:var(--info);color:#fff}button
  <button type="button" data-go="panel">Panel</button>
  <button type="button" data-go="zones">Zones</button>
  <button type="button" data-go="mqtt">Smart home</button>
+ <button type="button" data-go="sms">SMS</button>
  <button type="button" data-go="security">Security</button>
  <button type="button" data-go="system">System</button>
  <span style="flex:1"></span>
@@ -173,12 +175,18 @@ button.primary{background:var(--info);border-color:var(--info);color:#fff}button
   <br><span id="ipNow"></span><br>If the bridge becomes unreachable after a wrong address: restart it, then within 5 s press its BOOT button and hold 10 s to reset the settings, or connect to its ParadoxBridge access point.</div>
  </div>
  <label>Hostname<span style="display:flex;align-items:center;gap:4px"><input name="hostname" maxlength="32" pattern="[A-Za-z0-9-]+" required><b class="netSfx"></b></span></label>
- <div class="hint">The last number of the IP address is added, so two bridges never clash: reach this one at <b id="netName">http://&lt;hostname&gt;-&lt;last IP number&gt;.local</b></div>
+ <div class="hint">The last number of the IP address is added, so two bridges never clash: reach this one at <b id="netName">http://&lt;hostname&gt;-&lt;last IP number&gt;.local</b><span id="netShort"></span></div>
+</fieldset>
+<fieldset data-tab="network"><legend>Second WiFi network (backup)</legend>
+ <label>Network name (SSID)<input name="wifi2Ssid" maxlength="32" list="ssids" placeholder="empty = none"></label>
+ <label>Password<input name="wifi2Password" type="password" maxlength="63" autocomplete="new-password"></label>
+ <label>Open network (no password)<input name="wifi2PasswordClear" type="checkbox"></label>
+ <div class="hint">Used when the main network can't be joined for 15 s. The bridge goes back to the main network by itself (it looks every 5 minutes or more). The address on this network is always automatic (DHCP), also if the main one is static. Your phone and smart home must be able to reach this network too.</div>
 </fieldset>
 <fieldset data-tab="network"><legend>Fallback access point</legend>
  <label>AP name<input name="apSsid" maxlength="32" required></label>
  <label>AP password<input name="apPassword" type="password" minlength="8" maxlength="63" autocomplete="new-password"></label>
- <div class="hint">Starts when there's no WiFi network or it can't be joined for 30 s. Leave the password empty to keep it.</div>
+ <div class="hint">Starts when there's no WiFi network or none can be joined for 30 s (45 s with a second network). Leave the password empty to keep it.</div>
 </fieldset>
 <fieldset data-tab="security"><legend>Web login</legend>
  <label>User<input name="webUser" maxlength="32" required></label>
@@ -241,9 +249,49 @@ button.primary{background:var(--info);border-color:var(--info);color:#fff}button
  <label>Allow PlatformIO OTA<input name="otaNetwork" type="checkbox"></label>
  <div class="hint">ArduinoOTA on port 3232, password = web password. Uploads from the Firmware section below always work.</div>
 </fieldset>
-<fieldset data-tab="system"><legend>Board</legend>
+<fieldset data-tab="system" id="ledBox"><legend>Status LED</legend>
+ <label>LED on<input name="ledEnabled" type="checkbox"></label>
+ <div id="ledOpts">
+ <label>Show<select name="ledMode"><option value="2">Everything</option><option value="1">Everything except armed / entry / exit</option></select></label>
+ <label>Brightness<select name="ledBrightness"><option value="0">Low</option><option value="1">Medium</option><option value="2">High</option></select></label>
+ <label>LED pin<select name="ledPin"><option value="48">GPIO48 (most boards)</option><option value="38">GPIO38 (DevKitC-1 v1.1)</option></select></label>
+ <div class="hint">The LED shows red, green and blue after a restart. If it stays dark, try the other pin; on some boards the "RGB" solder pads must be bridged.
+ <table class="cmp" style="margin-top:8px"><tbody>
+ <tr><td>Green</td><td>Disarmed, all zones closed (blinking: a zone is open)</td></tr>
+ <tr><td>Red</td><td>Armed (blinking fast: alarm)</td></tr>
+ <tr><td>Orange, fast</td><td>Entry or exit delay</td></tr>
+ <tr><td>Yellow, slow</td><td>No connection to the panel</td></tr>
+ <tr><td>Blue</td><td>Joining WiFi (blinking: ParadoxBridge access point is open)</td></tr>
+ <tr><td>Purple</td><td>BabyWare mode or firmware update</td></tr>
+ <tr><td>White, fast</td><td>Reset button held</td></tr></tbody></table>
+ Silent alarms are never shown. Choose "except armed" if strangers can see the LED.</div>
+ </div>
+</fieldset>
+<fieldset data-tab="system" id="boardBox"><legend>Board</legend>
  <label>TTGO T-Display screen<input name="displayEnabled" type="checkbox"></label>
  <div class="hint">Untick for other ESP32 boards: the screen is never initialised and its pins (4, 5, 14, 16, 18, 19, 23, 34, 35) become free for the panel UART.</div>
+</fieldset>
+<fieldset data-tab="sms"><legend>SMS modem (SIM800L)</legend>
+ <label>Use the modem<input name="gsmEnabled" type="checkbox"></label>
+ <div class="hint" id="gsmState"></div>
+ <label>Phone numbers<input name="gsmNumbers" maxlength="90" placeholder="+306912345678, +306987654321"></label>
+ <div class="hint">1 to 4 numbers with country code, separated by commas. Alerts go to all of them, and only they can send commands. Each SMS and call is charged by your operator.</div>
+ <label>RX pin (from modem TXD)<select name="gsmRxPin"></select></label>
+ <label>TX pin (to modem RXD)<select name="gsmTxPin"></select></label>
+ <div class="hint">The modem needs its own 4 V supply (up to 2 A), a 2G network and a SIM card without SIM PIN. Wiring: see the manual.</div>
+</fieldset>
+<fieldset data-tab="sms"><legend>Alerts</legend>
+ <div class="hint" style="margin-bottom:8px">Always sent: alarms, tamper, AC failure and panel battery (and when they are restored).</div>
+ <label>Ring on alarm<input name="gsmCall" type="checkbox"></label>
+ <div class="hint">Rings each number for up to 25 seconds, without a voice message. Rejecting the call moves on to the next number; disarming stops it.</div>
+ <label>Arm / disarm<input name="gsmArmEvents" type="checkbox"></label>
+ <div class="actions"><button type="button" id="gsmTestSms">Send test SMS</button><button type="button" id="gsmTestCall">Test call</button></div>
+</fieldset>
+<fieldset data-tab="sms"><legend>Commands by SMS</legend>
+ <label>Answer STATUS<input name="gsmStatusCmd" type="checkbox"></label>
+ <label>Arm / disarm by SMS<input name="gsmControl" type="checkbox"></label>
+ <label>PIN<input name="gsmPin" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password"></label>
+ <div class="hint">4 to 8 digits. Don't use a keypad code: the PIN stays readable in your phone's sent messages. Texts: <code>ARM 1234</code>, <code>STAY 1234</code>, <code>SLEEP 1234</code>, <code>DISARM 1234</code>; add 1 or 2 for one area. Sender numbers can be faked, so anyone who learns the PIN could disarm. 5 wrong PINs lock SMS control for an hour.</div>
 </fieldset>
 <fieldset data-tab="system"><legend>Panel connection pins</legend>
  <label>RX pin (from panel TX)<select name="rxPin"></select></label>
@@ -334,7 +382,7 @@ button.primary{background:var(--info);border-color:var(--info);color:#fff}button
 </fieldset>
 <fieldset data-tab="zones"><legend>Zones</legend>
  <div class="hint" style="margin-bottom:8px">Read from the panel and stored on the bridge only - the panel's programming is never changed.
- <b>Auto</b> follows the panel (hidden if the panel has the zone disabled). Leave the name empty to use the panel's label.</div>
+ <b>Auto</b> follows the panel: hidden if the panel has the zone disabled, or gave no information about it. Set a missing zone to <b>Always</b>. Leave the name empty to use the panel's label.</div>
  <div id="cfgState" class="hint"></div>
  <div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%"><thead><tr>
  <th>#</th><th>Panel label</th><th>Panel definition</th><th>Area</th><th>Name on the bridge</th><th>Sensor</th><th>Show</th></tr></thead>
@@ -343,7 +391,7 @@ button.primary{background:var(--info);border-color:var(--info);color:#fff}button
  <button type="button" class="danger" id="zreset">Reset all zone names / modes</button></div>
 </fieldset>
 <fieldset data-tab="system"><legend>Firmware update</legend>
- <div class="hint" style="margin-bottom:8px">Running v)HTML" FW_VERSION R"HTML(. Choose <code>firmware.bin</code> (from <code>.pio/build/ttgo-t-display/</code>) - the bridge installs it and reboots. Settings are kept.</div>
+ <div class="hint" style="margin-bottom:8px">Running v)HTML" FW_VERSION R"HTML(. Choose <code>firmware.bin</code> for this board type (from <code>.pio/build/&lt;board&gt;/</code>) - the bridge installs it and reboots. Settings are kept.</div>
  <div class="actions"><input type="file" id="fw" accept=".bin" style="width:auto"><button type="button" class="primary" id="fwgo">Upload firmware</button></div>
  <progress id="fwp" max="100" value="0" style="width:100%;margin-top:10px" hidden></progress>
  <div id="fwmsg" class="hint"></div>
@@ -355,18 +403,22 @@ const show=(t,err)=>{msg.textContent=t;msg.className=err?'err':''};
 function opts(sel,list,cur){sel.replaceChildren(...list.map(p=>{const o=document.createElement('option');o.value=p;o.textContent='GPIO'+p;if(p==cur)o.selected=true;return o}))}
 async function load(){
  const c=await (await fetch('/api/config')).json();
- for(const k of ['wifiSsid','apSsid','hostname','webUser','ntpServer','tz'])f[k].value=c[k];
+ for(const k of ['wifiSsid','wifi2Ssid','apSsid','hostname','webUser','ntpServer','tz'])f[k].value=c[k];
  f.loginMethod.value=String(c.loginMethod);loginBoxes();
  f.userCode.placeholder=c.userCodeSet?'•••• (saved)':'';f.readLabels.checked=c.readLabels;
  f.ipMode.value=c.staticIp?'static':'dhcp';
  for(const k of ['ip','subnet','gateway','dns1','dns2'])f[k].value=c[k]||'';
  if(!f.subnet.value)f.subnet.value='255.255.255.0';
  if(c.networkName)document.getElementById("netName").textContent="http://"+c.networkName+".local";
+ document.getElementById("netShort").textContent=c.shortName?" or http://"+c.shortName:"";
  document.querySelectorAll(".netSfx").forEach(e=>e.textContent=c.netSuffix||"");
  document.getElementById("mqttTopic").textContent=c.mqttTopic||c.mqttBase;
  ipCur=c.current;document.getElementById('ipNow').textContent=c.current.connected?('Now: '+c.current.ip+' / '+c.current.subnet+', gateway '+c.current.gateway+', DNS '+c.current.dns1):'';
  document.getElementById('staticBox').hidden=!c.staticIp;
- f.displayEnabled.checked=c.displayEnabled;pinCfg=c.pins;
+ f.displayEnabled.checked=c.displayEnabled;if(!c.hasLed)document.getElementById('ledBox').style.display='none';
+ for(const k of ['ledMode','ledBrightness','ledPin'])f[k].value=String(c[k]);
+ f.ledEnabled.checked=c.ledEnabled;ledBoxes();
+ if(!c.hasDisplay)document.getElementById('boardBox').style.display='none';pinCfg=c.pins;
  f.passthroughPort.value=c.passthroughPort;
  f.ip150Password.placeholder=c.ip150PasswordSet?'•••••• (unchanged)':'';
  f.integration.value=c.integration;integrationBoxes();loadHomekit();
@@ -375,8 +427,13 @@ async function load(){
  f.mqttPassword.placeholder=c.mqttPasswordSet?'•••••• (unchanged)':'none';
  document.getElementById('mqttState').textContent='Status: '+c.mqttStatus;
  opts(f.rxPin,pinCfg[c.displayEnabled?'display':'generic'].rx,c.rxPin);opts(f.txPin,pinCfg[c.displayEnabled?'display':'generic'].tx,c.txPin);
+ for(const k of ['gsmEnabled','gsmCall','gsmArmEvents','gsmStatusCmd','gsmControl'])f[k].checked=c[k];
+ f.gsmNumbers.value=c.gsmNumbers;f.gsmPin.placeholder=c.gsmPinSet?'•••• (unchanged)':'';
+ {const pk=pinCfg[c.displayEnabled?'display':'generic'];opts(f.gsmRxPin,pk.rx,c.gsmRxPin);opts(f.gsmTxPin,pk.tx,c.gsmTxPin)}
+ loadGsm();
  const keep='Leave empty to keep the current password';
  f.wifiPassword.placeholder=c.wifiPasswordSet?'•••••• (unchanged)':'none';
+ f.wifi2Password.placeholder=c.wifi2PasswordSet?'•••••• (unchanged)':'none';
  f.apPassword.placeholder=c.apPasswordSet?'•••••• (unchanged)':'';
  f.pcPassword.placeholder=c.pcPasswordSet?'•••• (unchanged)':'';
  document.getElementById('wifiPassHint').textContent=c.wifiPasswordSet?keep+'.':'';
@@ -384,6 +441,13 @@ async function load(){
 async function post(url,body){
  try{const r=await fetch(url,{method:'POST',body});const j=await r.json();show(j.message,!j.ok);
   if(j.ok&&/Reboot/i.test(j.message))setTimeout(()=>location.reload(),12000)}catch(e){show('Request failed',true)}}
+async function loadGsm(){
+ try{const g=await (await fetch('/api/gsm')).json();
+  document.getElementById('gsmState').textContent='Status: '+g.status+(g.enabled?' - '+g.sent+' SMS sent'+(g.failed?', '+g.failed+' failed':'')+(g.queued?', '+g.queued+' waiting':'')+(g.locked?' - SMS control is locked (wrong PINs)':''):'')}catch(e){}
+}
+setInterval(()=>{if(!document.getElementById('gsmState').closest('fieldset').hidden)loadGsm()},5000);
+document.getElementById('gsmTestSms').onclick=async()=>{const j=await api('/api/gsm/test',new URLSearchParams());show(j.message,!j.ok);loadGsm()};
+document.getElementById('gsmTestCall').onclick=async()=>{const j=await api('/api/gsm/test',new URLSearchParams({call:1}));show(j.message,!j.ok);loadGsm()};
 let pinCfg=null,ipCur=null,integrationSaved=null;
 // ---- smart home: MQTT or HomeKit ----
 function integrationBoxes(){
@@ -407,13 +471,16 @@ async function loadHomekit(){
 setInterval(()=>{if(!document.getElementById('hkBox').hidden&&!document.getElementById('hkLive').hidden)loadHomekit()},5000);
 function loginBoxes(){const uc=f.loginMethod.value==='1';document.getElementById('userCodeBox').hidden=!uc;document.getElementById('pcBox').hidden=uc}
 f.loginMethod.onchange=loginBoxes;
+function ledBoxes(){document.getElementById('ledOpts').hidden=!f.ledEnabled.checked}
+f.ledEnabled.onchange=ledBoxes;
 f.ipMode.onchange=()=>{document.getElementById('staticBox').hidden=f.ipMode.value!=='static';
- if(f.ipMode.value==='static'&&!f.ip.value&&ipCur&&ipCur.connected)document.getElementById('ipCurrent').click()};
+ if(f.ipMode.value==='static'&&!f.ip.value&&ipCur&&ipCur.connected&&!ipCur.second)document.getElementById('ipCurrent').click()};
 document.getElementById('ipCurrent').onclick=()=>{if(!ipCur||!ipCur.connected){show('The bridge is not on your WiFi right now',true);return}
+ if(ipCur.second){show('The bridge is on the second network right now - its address there does not fit the main network',true);return}
  f.ip.value=ipCur.ip;f.subnet.value=ipCur.subnet;f.gateway.value=ipCur.gateway;f.dns1.value=ipCur.dns1;f.dns2.value=(ipCur.dns2&&ipCur.dns2!=='0.0.0.0')?ipCur.dns2:'';
  show('Filled in the current address - make sure your router won\'t give it to another device (reserve it, or pick one outside the DHCP range).')};
 f.displayEnabled.onchange=()=>{if(!pinCfg)return;const k=f.displayEnabled.checked?'display':'generic';
- const rx=+f.rxPin.value,tx=+f.txPin.value;opts(f.rxPin,pinCfg[k].rx,rx);opts(f.txPin,pinCfg[k].tx,tx);
+ const rx=+f.rxPin.value,tx=+f.txPin.value;opts(f.rxPin,pinCfg[k].rx,rx);opts(f.txPin,pinCfg[k].tx,tx);opts(f.gsmRxPin,pinCfg[k].rx,+f.gsmRxPin.value);opts(f.gsmTxPin,pinCfg[k].tx,+f.gsmTxPin.value);
  if(!pinCfg[k].rx.includes(rx)||!pinCfg[k].tx.includes(tx))show('A selected pin is used by the display - check the RX/TX pins',true)};
 f.onsubmit=e=>{e.preventDefault();saveAll()};
 f.integration.onchange=integrationBoxes;
@@ -454,7 +521,7 @@ document.getElementById('haPub').onclick=async()=>{
  try{const r=await fetch('/api/mqtt/republish',{method:'POST'});const j=await r.json();show(j.message,!j.ok)}catch(e){show('Request failed',true)}};
 fetch('/api/status').then(r=>r.json()).then(s=>{document.getElementById('pwDefault').hidden=!s.defaultPassword}).catch(()=>{});
 // ---- tabs ----
-const TABS=['network','panel','zones','mqtt','security','system'];
+const TABS=['network','panel','zones','mqtt','sms','security','system'];
 function showTab(name){
  if(name==='pwBox')name='security';
  if(!TABS.includes(name))name='network';
@@ -544,7 +611,7 @@ function cell(t){const td=document.createElement('td');td.style.cssText='padding
 async function loadZones(){
  const s=await (await fetch('/api/status')).json();const L=s.link;
  document.getElementById('cfgState').textContent=L.configReading?'Reading configuration from the panel…':
-  L.definitionsValid?('Panel configuration loaded'+(L.configCached?' and cached on the bridge':'')+'.'):'Panel configuration not read yet - all zones shown until it is.';
+  L.definitionsValid?('Panel configuration loaded'+(L.configCached?' and cached on the bridge':'')+'.'):(L.labelsValid?'Zone names loaded. This panel model\'s zone definitions can\'t be read, so Auto shows the zones that have their own name in the panel.':'Panel configuration not read yet - zones on Auto stay hidden until it is.');
  document.getElementById('zt').replaceChildren(...s.zones.map(z=>{
   const name=document.createElement('input');name.value=z.customLabel;name.maxLength=32;name.placeholder=z.panelLabel;
   const mode=document.createElement('select');
@@ -573,4 +640,132 @@ document.getElementById('fwgo').onclick=()=>{
  x.onload=()=>{let j={message:'HTTP '+x.status};try{j=JSON.parse(x.responseText)}catch(e){}
   m.textContent=j.message;if(j.ok)setTimeout(()=>location.reload(),15000)};
  x.onerror=()=>{m.textContent='Upload failed (connection lost)'};x.send(fd)};
+</script></body></html>)HTML";
+
+// First set-up page (captive portal) on the bridge's own access point: only the WiFi network.
+static const char kSetupHtml[] PROGMEM = R"HTML(<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Paradox Bridge WiFi</title>
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--fg:#1d2330;--mute:#6b7280;--line:#d5dae0;--bad:#dc2626;--info:#2563eb}
+@media (prefers-color-scheme:dark){:root{--bg:#111418;--card:#1a1f26;--fg:#e6e9ee;--mute:#9aa3af;--line:#3a434f}}
+*{box-sizing:border-box}body{margin:0;font:16px/1.45 system-ui,sans-serif;background:var(--bg);color:var(--fg)}
+main{max-width:440px;margin:auto;padding:20px 16px}h1{font-size:21px;margin:0 0 4px}
+p{margin:6px 0}.mute{color:var(--mute);font-size:14px}a{color:var(--info)}
+form,.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin:14px 0}
+label{display:block;font-weight:600;margin:0 0 14px}
+input[type=text],input[type=password],select{display:block;width:100%;font:inherit;padding:10px;margin-top:5px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}
+.show{font-weight:400;font-size:14px;margin-top:-6px}
+button{font:inherit;padding:11px 14px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--fg);cursor:pointer}
+button.primary{width:100%;background:var(--info);border-color:var(--info);color:#fff;font-weight:600}
+button:disabled{opacity:.6}#msg{color:var(--bad);font-weight:600}#msg:empty{display:none}
+[hidden]{display:none!important}
+</style></head><body><main>
+<h1>Paradox Bridge</h1>
+<div id="setup" hidden>
+<p>Connect the bridge to your WiFi.</p>
+<form id="f">
+<label>WiFi network<select id="list"><option value="">Searching...</option></select></label>
+<label id="other" hidden>Network name<input type="text" id="ssid" maxlength="32" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off"></label>
+<label>Password<input type="password" id="pw" maxlength="63" autocapitalize="none" autocorrect="off" autocomplete="off"></label>
+<label class="show"><input type="checkbox" id="show"> Show password</label>
+<p id="msg"></p>
+<button class="primary" id="go">Connect</button>
+</form>
+<p class="mute">Only 2.4 GHz networks are listed. <a href="#" id="again">Search again</a></p>
+<p class="mute"><a href="/?nowifi=1">Continue without WiFi</a> (needs the web login)</p>
+</div>
+<div id="joining" class="card" hidden>
+<p><b>Joining <span class="ssid"></span>...</b></p><p class="mute">This takes up to 30 seconds. Stay on this page.</p>
+</div>
+<div id="lost" class="card" hidden>
+<p><b>This phone or computer has left the bridge's WiFi.</b> That can happen when the bridge joins your network.</p>
+<p>Connect to <b class="ssid"></b> and open <a class="short"></a>.</p>
+<p class="mute">If that doesn't work, join <span class="ap"></span> again: this page then shows the result.</p>
+</div>
+<div id="done" class="card" hidden>
+<p><b>The bridge is connected to <span class="ssid"></span>.</b></p>
+<p>Its address: <a id="ip" style="font-size:19px;font-weight:600"></a></p>
+<p id="names" class="mute"></p>
+<ol style="padding-left:20px;margin:10px 0">
+<li>Connect this phone or computer to <b class="ssid"></b>.</li>
+<li>Open the address above. Write it down or take a screenshot.</li>
+<li>Log in (factory: admin / changeme) and change the web password under Settings, Security.</li>
+</ol>
+<p class="mute"><span class="ap"></span> closes in about 2 minutes.</p>
+</div>
+<div id="locked" class="card" hidden>
+<p><b>The bridge can't join its WiFi network right now.</b> It keeps trying.</p>
+<p>To change the WiFi settings, open <a href="/settings#network">http://192.168.4.1/settings</a> in your browser and log in.</p>
+</div>
+<div class="card" id="find">
+<p><b>How to find the bridge later</b></p>
+<p class="mute">Your phone or computer must be on the same WiFi / network as the bridge.</p>
+<ul style="padding-left:20px;margin:8px 0">
+<li>Open <a class="short"></a> in a browser. With several bridges, this is the first one.</li>
+<li>Or <b>http://<span class="host"></span>-&lt;number&gt;.local</b>, where the number is the last part of its IP address: 192.168.1.<b>84</b> is <span class="host"></span>-84.local.</li>
+<li>Or look in your router's list of devices for <b class="host"></b>, and open its IP address.</li>
+<li>Bridges with a screen show the address on it.</li>
+<li>If the bridge can't join your WiFi, <b class="ap"></b> appears again. Join it and open http://192.168.4.1.</li>
+</ul>
+<p class="mute">Tip: reserve the bridge's address in your router, so it never changes.</p>
+</div>
+</main><script>
+const $=i=>document.getElementById(i),err=t=>{$('msg').textContent=t};
+let nets=[],last='',poll=null,misses=0;
+const all=(c,t)=>document.querySelectorAll('.'+c).forEach(e=>e.textContent=t);
+const view=v=>['setup','joining','lost','done','locked'].forEach(i=>{$(i).hidden=i!==v});
+const link=(e,h)=>{e.textContent='http://'+h;e.href='http://'+h};
+const pick=()=>{$('other').hidden=$('list').value!=='*'};
+$('list').onchange=pick;
+$('show').onchange=()=>{$('pw').type=$('show').checked?'text':'password'};
+async function scan(fresh){
+ $('list').replaceChildren(new Option('Searching...',''));
+ try{nets=await (await fetch('/api/setup/scan'+(fresh?'?fresh=1':''))).json()}catch(e){nets=[]}
+ nets.sort((a,b)=>b.rssi-a.rssi);
+ $('list').replaceChildren(...nets.map((n,i)=>new Option(n.ssid+(n.open?' (open)':'')+(n.rssi<-80?' - weak signal':''),String(i))),new Option('Other network...','*'));
+ const i=nets.findIndex(n=>n.ssid===last);if(i>=0)$('list').value=String(i);
+ pick();
+}
+$('again').onclick=e=>{e.preventDefault();scan(true)};
+$('f').onsubmit=async e=>{
+ e.preventDefault();err('');
+ const v=$('list').value,n=v===''||v==='*'?null:nets[+v];
+ if(v==='')return err('Wait for the network list');
+ const ssid=n?n.ssid:$('ssid').value,pw=$('pw').value;
+ if(!ssid)return err('Enter the network name');
+ if(pw?pw.length<8:!(n&&n.open)&&!confirm('Is this network open (no password)?'))return err(pw?'The password has at least 8 characters':'Enter the password');
+ $('go').disabled=true;
+ try{const j=await (await fetch('/api/setup',{method:'POST',body:new URLSearchParams({ssid,password:n&&n.open?'':pw})})).json();
+  if(!j.ok){err(j.message);$('go').disabled=false;return}
+  all('ssid',ssid);view('joining');watch();
+ }catch(x){err('No answer from the bridge. Check that you are still on its WiFi and try again.')}
+ $('go').disabled=false;
+};
+function show(s){
+ all('ap',s.ap);all('host',s.hostname);document.querySelectorAll('.short').forEach(e=>link(e,s.hostname+'.local'));
+ if(s.ssid){last=s.ssid;all('ssid',s.ssid)}
+ if(s.state==='joined'&&s.ip){
+  link($('ip'),s.ip);
+  $('names').textContent='Also: http://'+s.name+(s.shortName?' or http://'+s.shortName:'');
+  view('done');return !!s.shortName}
+ if(s.state==='joining'||s.state==='joined'){view('joining');return false}
+ if(s.state==='locked'){view('locked');return true}
+ view('setup');err(s.error||'');scan(false);return true;
+}
+async function info(){
+ const c=new AbortController(),t=setTimeout(()=>c.abort(),3000);
+ try{return await (await fetch('/api/setup',{signal:c.signal})).json()}finally{clearTimeout(t)}
+}
+// Follows the join. Joining can move the bridge's WiFi to another channel: the phone may drop off.
+function watch(){
+ if(poll)return;misses=0;
+ const step=async()=>{let end=false;
+  try{const s=await info();misses=0;end=show(s)}
+  catch(e){if(++misses>=4&&$('done').hidden)view('lost')}
+  poll=end?null:setTimeout(step,1500)};
+ poll=setTimeout(step,1500);
+}
+info().then(s=>{if(!show(s))watch()}).catch(()=>{view('setup');scan(false)});
 </script></body></html>)HTML";

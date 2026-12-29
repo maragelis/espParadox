@@ -262,6 +262,8 @@ String homekitRandomCode() {
   return buf;
 }
 
+static bool zonesKnownAtStart = false;  // the accessory list is made once, at start-up
+
 void homekitBegin(paradox::Panel& p) {
   panel = &p;
   if (!cfg.homekitEnabled) {
@@ -286,8 +288,8 @@ void homekitBegin(paradox::Panel& p) {
   homeSpan.setPairCallback([](boolean isPaired) {
     Serial.printf("[homekit] %s\n", isPaired ? "paired" : "unpaired");
   });
-  // HomeSpan only starts HomeKit (mDNS + pairing server) when it has the credentials;
-  // while HomeKit is on it also does the WiFi reconnects (see netLoop()).
+  // HomeSpan only starts HomeKit (mDNS + pairing server) when it has credentials. It doesn't
+  // use them: the bridge does the WiFi joins, see homekitLoop().
   homeSpan.setWifiCredentials(cfg.wifiSsid.c_str(), cfg.wifiPassword.c_str());
   homeSpan.begin(Category::Bridges, "Paradox Alarm", netHostname().c_str(), "Paradox SP/MG Bridge");
   applyCode(false);
@@ -318,13 +320,16 @@ void homekitBegin(paradox::Panel& p) {
     else new ZoneContact(z);
     nAccessories++;
   }
+  zonesKnownAtStart = zonesRetrieved();
   started = true;
   Serial.printf("[homekit] started: %d accessories, setup code %s, port %u\n", nAccessories,
                 formatCode(cfg.homekitCode).c_str(), kHomekitPort);
 }
 
 void homekitLoop() {
-  if (started) homeSpan.poll();
+  // Only while connected: without WiFi, HomeSpan would start joins of its own, and it knows
+  // one network only. The bridge (netLoop) picks the network and reconnects.
+  if (started && WiFi.status() == WL_CONNECTED) homeSpan.poll();
 }
 
 HomekitInfo homekitInfo() {
@@ -342,6 +347,7 @@ HomekitInfo homekitInfo() {
   if (!i.enabled) i.status = "off";
   else if (!started) i.status = cfg.wifiSsid.isEmpty() ? "needs a WiFi network" : "starting after reboot";
   else if (WiFi.status() != WL_CONNECTED) i.status = "waiting for WiFi";
+  else if (!zonesKnownAtStart && zonesRetrieved()) i.status = "restart the bridge to add the zones (they were read from the panel after start-up)";
   else if (!i.paired) i.status = "ready to pair";
   else i.status = "paired";
   return i;

@@ -4,6 +4,7 @@
 #include <Preferences.h>
 
 #include "config.h"
+#include "gsm.h"
 
 Settings cfg;
 
@@ -13,7 +14,13 @@ constexpr const char* kNs = "bridge";
 constexpr const char* kKeys[] = {"wifiSsid", "wifiPass", "apSsid",   "apPass",   "hostname", "webUser",  "webPass",
                                  "rxPin",    "txPin",    "pcPass",   "labels",   "ntp",
                                  "tz",       "display",  "mqttOn",   "mqttHost", "mqttPort", "mqttUser", "mqttPass",
-                                 "mqttBase", "mqttCtl",  "haDisc",   "haPrefix", "otaNet",   "mqttRetZ", "mqttRetP", "staticIp", "ip",       "subnet",   "gateway",  "dns1",     "dns2",     "loginMeth", "userCode", "hkOn",     "hkCode",   "ptPort",   "ipPass"};
+                                 "mqttBase", "mqttCtl",  "haDisc",   "haPrefix", "otaNet",   "mqttRetZ", "mqttRetP", "staticIp", "ip",       "subnet",   "gateway",  "dns1",     "dns2",     "loginMeth", "userCode", "hkOn",     "hkCode",   "ptPort",   "ipPass",
+                                 "gsmOn", "gsmRx", "gsmTx", "gsmNums", "gsmCall", "gsmArm", "gsmStat", "gsmCtl", "gsmPin", "wifi2Ssid", "wifi2Pass", "ledOn", "ledMode", "ledPin", "ledBri"};
+#if CONFIG_IDF_TARGET_ESP32S3
+// Excluded: 0/3/45/46 (strapping), 19/20 (USB), 26-37 (flash + 8 MB PSRAM), 43/44 (USB-UART),
+// 38/48 (RGB LED, depending on the board version).
+constexpr uint8_t kOutputPins[] = {1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 21, 39, 40, 41, 42, 47};
+#else
 // Usable on any ESP32 board. Excluded: 0/1/3 (boot button, USB serial),
 // 6-11 (flash), 12 (strapping: idle-high panel TX would break boot).
 constexpr uint8_t kOutputPins[] = {2, 13, 15, 17, 21, 22, 25, 26, 27, 32, 33};
@@ -21,6 +28,7 @@ constexpr uint8_t kInputOnlyPins[] = {36, 39};
 // Used by the T-Display (screen, backlight, ADC, buttons) - free when the display is off.
 constexpr uint8_t kDisplayOutputPins[] = {4, 5, 14, 16, 18, 19, 23};
 constexpr uint8_t kDisplayInputPins[] = {34, 35};
+#endif
 
 template <size_t N>
 bool inList(const uint8_t (&list)[N], int pin) {
@@ -30,6 +38,11 @@ bool inList(const uint8_t (&list)[N], int pin) {
 }
 }  // namespace
 
+#if CONFIG_IDF_TARGET_ESP32S3
+bool settingsPinReservedByDisplay(int) { return false; }
+bool settingsTxPinValid(int pin, bool) { return inList(kOutputPins, pin); }
+bool settingsRxPinValid(int pin, bool) { return inList(kOutputPins, pin); }
+#else
 bool settingsPinReservedByDisplay(int pin) {
   return inList(kDisplayOutputPins, pin) || inList(kDisplayInputPins, pin);
 }
@@ -43,11 +56,15 @@ bool settingsRxPinValid(int pin, bool displayEnabled) {
          (!displayEnabled && inList(kDisplayInputPins, pin));
 }
 
+#endif
+
 void settingsLoad() {
   Preferences p;
   p.begin(kNs, true);  // read-only; keys that are missing return the default
   cfg.wifiSsid = p.getString("wifiSsid", WIFI_SSID);
   cfg.wifiPassword = p.getString("wifiPass", WIFI_PASSWORD);
+  cfg.wifi2Ssid = p.getString("wifi2Ssid", WIFI2_SSID);
+  cfg.wifi2Password = p.getString("wifi2Pass", WIFI2_PASSWORD);
   cfg.apSsid = p.getString("apSsid", AP_SSID);
   cfg.apPassword = p.getString("apPass", AP_PASSWORD);
   cfg.hostname = p.getString("hostname", HOSTNAME);
@@ -67,7 +84,12 @@ void settingsLoad() {
   cfg.readLabels = p.getBool("labels", PARADOX_READ_LABELS);
   cfg.ntpServer = p.getString("ntp", NTP_SERVER);
   cfg.tz = p.getString("tz", TZ_INFO);
-  cfg.displayEnabled = p.getBool("display", DISPLAY_ENABLED);
+  cfg.displayEnabled = HAS_DISPLAY && p.getBool("display", DISPLAY_ENABLED);
+  cfg.ledMode = p.getUChar("ledMode", LED_MODE);
+  cfg.ledEnabled = p.getBool("ledOn", LED_ENABLED && cfg.ledMode != 0);
+  if (cfg.ledMode == 0) cfg.ledMode = LED_MODE;  // 1.28.0 stored "off" as mode 0
+  cfg.ledPin = p.getUChar("ledPin", LED_PIN);
+  cfg.ledBrightness = p.getUChar("ledBri", LED_BRIGHTNESS);
   cfg.mqttEnabled = p.getBool("mqttOn", MQTT_ENABLED);
   cfg.homekitEnabled = p.getBool("hkOn", HOMEKIT_ENABLED);
   cfg.passthroughPort = p.getUShort("ptPort", PASSTHROUGH_PORT);
@@ -83,6 +105,15 @@ void settingsLoad() {
   cfg.mqttRetainPanel = p.getBool("mqttRetP", MQTT_RETAIN_PANEL);
   cfg.haDiscovery = p.getBool("haDisc", MQTT_HA_DISCOVERY);
   cfg.haPrefix = p.getString("haPrefix", MQTT_HA_PREFIX);
+  cfg.gsmEnabled = p.getBool("gsmOn", GSM_ENABLED);
+  cfg.gsmRxPin = p.getUChar("gsmRx", GSM_RX_PIN);
+  cfg.gsmTxPin = p.getUChar("gsmTx", GSM_TX_PIN);
+  cfg.gsmNumbers = p.getString("gsmNums", GSM_NUMBERS);
+  cfg.gsmCall = p.getBool("gsmCall", GSM_CALL);
+  cfg.gsmArmEvents = p.getBool("gsmArm", GSM_ARM_EVENTS);
+  cfg.gsmStatusCmd = p.getBool("gsmStat", GSM_STATUS_CMD);
+  cfg.gsmControl = p.getBool("gsmCtl", GSM_CONTROL);
+  cfg.gsmPin = p.getString("gsmPin", GSM_PIN);
   cfg.otaNetwork = p.getBool("otaNet", OTA_NETWORK_ENABLED);
   bool complete = true;
   for (const char* k : kKeys)
@@ -107,6 +138,8 @@ void settingsSave() {
   p.begin(kNs, false);
   p.putString("wifiSsid", cfg.wifiSsid);
   p.putString("wifiPass", cfg.wifiPassword);
+  p.putString("wifi2Ssid", cfg.wifi2Ssid);
+  p.putString("wifi2Pass", cfg.wifi2Password);
   p.putString("apSsid", cfg.apSsid);
   p.putString("apPass", cfg.apPassword);
   p.putString("hostname", cfg.hostname);
@@ -129,6 +162,10 @@ void settingsSave() {
   p.putString("ntp", cfg.ntpServer);
   p.putString("tz", cfg.tz);
   p.putBool("display", cfg.displayEnabled);
+  p.putBool("ledOn", cfg.ledEnabled);
+  p.putUChar("ledMode", cfg.ledMode);
+  p.putUChar("ledPin", cfg.ledPin);
+  p.putUChar("ledBri", cfg.ledBrightness);
   p.putBool("mqttOn", cfg.mqttEnabled);
   p.putBool("hkOn", cfg.homekitEnabled);
   p.putUShort("ptPort", cfg.passthroughPort);
@@ -144,6 +181,15 @@ void settingsSave() {
   p.putBool("mqttRetP", cfg.mqttRetainPanel);
   p.putBool("haDisc", cfg.haDiscovery);
   p.putString("haPrefix", cfg.haPrefix);
+  p.putBool("gsmOn", cfg.gsmEnabled);
+  p.putUChar("gsmRx", cfg.gsmRxPin);
+  p.putUChar("gsmTx", cfg.gsmTxPin);
+  p.putString("gsmNums", cfg.gsmNumbers);
+  p.putBool("gsmCall", cfg.gsmCall);
+  p.putBool("gsmArm", cfg.gsmArmEvents);
+  p.putBool("gsmStat", cfg.gsmStatusCmd);
+  p.putBool("gsmCtl", cfg.gsmControl);
+  p.putString("gsmPin", cfg.gsmPin);
   p.putBool("otaNet", cfg.otaNetwork);
   p.end();
 }
@@ -193,6 +239,13 @@ const char* settingsValidate(const Settings& n) {
   if (n.wifiSsid.length() > 32) return "WiFi name is longer than 32 characters";
   if (n.wifiPassword.length() && (n.wifiPassword.length() < 8 || n.wifiPassword.length() > 63))
     return "WiFi password must be 8-63 characters";
+  if (n.wifi2Ssid.length()) {
+    if (n.wifiSsid.isEmpty()) return "Second WiFi network: fill in the main network first";
+    if (n.wifi2Ssid == n.wifiSsid) return "The second WiFi network must have another name than the main one";
+    if (n.wifi2Ssid.length() > 32) return "Second WiFi name is longer than 32 characters";
+    if (n.wifi2Password.length() && (n.wifi2Password.length() < 8 || n.wifi2Password.length() > 63))
+      return "Second WiFi password must be 8-63 characters";
+  }
   if (n.apSsid.isEmpty() || n.apSsid.length() > 32) return "Access point name must be 1-32 characters";
   if (n.apPassword.length() < 8 || n.apPassword.length() > 63) return "Access point password must be 8-63 characters";
   if (!isHostname(n.hostname)) return "Hostname: letters, digits and '-' only (max 32)";
@@ -228,10 +281,26 @@ const char* settingsValidate(const Settings& n) {
   if (n.loginMethod > 1) return "Unknown login method";
   if (n.ntpServer.isEmpty() || n.ntpServer.length() > 64) return "NTP server must be 1-64 characters";
   if (n.tz.isEmpty() || n.tz.length() > 64) return "Time zone must be 1-64 characters";
+  if (n.ledMode < 1 || n.ledMode > 2 || n.ledBrightness > 2 || (n.ledPin != 48 && n.ledPin != 38)) return "Status LED: invalid setting";
   if (n.mqttEnabled && n.homekitEnabled) return "Choose MQTT or HomeKit - not both";
   if (n.passthroughPort < 1024 || n.passthroughPort == 1201 || n.passthroughPort == 3232)
     return "BabyWare pass-through port: 1024-65535 (not 1201 or 3232, used by HomeKit / OTA)";
   if (n.ip150Password.isEmpty() || n.ip150Password.length() > 32) return "IP password (BabyWare): 1-32 characters";
+  if (n.gsmEnabled) {
+    if (!settingsRxPinValid(n.gsmRxPin, n.displayEnabled)) return "SMS modem: that RX pin can't be used on this board";
+    if (!settingsTxPinValid(n.gsmTxPin, n.displayEnabled)) return "SMS modem: that TX pin can't be used on this board";
+    if (n.gsmRxPin == n.gsmTxPin) return "SMS modem: RX and TX must be different pins";
+    for (uint8_t p : {n.gsmRxPin, n.gsmTxPin})
+      if (p == n.rxPin || p == n.txPin) return "SMS modem: that pin is already used for the panel";
+    bool ok;
+    if (gsmNormalizeNumbers(n.gsmNumbers, ok).isEmpty() || !ok)
+      return "SMS: enter 1 to 4 phone numbers with country code, e.g. +306912345678";
+    if (n.gsmControl || n.gsmPin.length()) {
+      if (n.gsmPin.length() < 4 || n.gsmPin.length() > 8) return "SMS control needs a PIN of 4 to 8 digits";
+      for (char c : n.gsmPin)
+        if (c < '0' || c > '9') return "SMS PIN: digits only";
+    }
+  }
   if (n.homekitEnabled && n.wifiSsid.isEmpty()) return "HomeKit needs your WiFi network (Network tab)";
   if (n.mqttEnabled && n.mqttHost.isEmpty()) return "MQTT broker address is required";
   if (n.mqttHost.length() > 64) return "MQTT broker address is too long";
@@ -246,6 +315,8 @@ const char* settingsValidate(const Settings& n) {
 void settingsToJson(JsonObject o) {
   o["wifiSsid"] = cfg.wifiSsid;
   o["wifiPassword"] = cfg.wifiPassword;
+  o["wifi2Ssid"] = cfg.wifi2Ssid;
+  o["wifi2Password"] = cfg.wifi2Password;
   o["apSsid"] = cfg.apSsid;
   o["apPassword"] = cfg.apPassword;
   o["hostname"] = cfg.hostname;
@@ -266,6 +337,10 @@ void settingsToJson(JsonObject o) {
   o["ntpServer"] = cfg.ntpServer;
   o["tz"] = cfg.tz;
   o["displayEnabled"] = cfg.displayEnabled;
+  o["ledEnabled"] = cfg.ledEnabled;
+  o["ledMode"] = cfg.ledMode;
+  o["ledPin"] = cfg.ledPin;
+  o["ledBrightness"] = cfg.ledBrightness;
   o["mqttEnabled"] = cfg.mqttEnabled;
   o["homekitEnabled"] = cfg.homekitEnabled;
   o["passthroughPort"] = cfg.passthroughPort;
@@ -281,6 +356,15 @@ void settingsToJson(JsonObject o) {
   o["mqttRetainPanel"] = cfg.mqttRetainPanel;
   o["haDiscovery"] = cfg.haDiscovery;
   o["haPrefix"] = cfg.haPrefix;
+  o["gsmEnabled"] = cfg.gsmEnabled;
+  o["gsmRxPin"] = cfg.gsmRxPin;
+  o["gsmTxPin"] = cfg.gsmTxPin;
+  o["gsmNumbers"] = cfg.gsmNumbers;
+  o["gsmCall"] = cfg.gsmCall;
+  o["gsmArmEvents"] = cfg.gsmArmEvents;
+  o["gsmStatusCmd"] = cfg.gsmStatusCmd;
+  o["gsmControl"] = cfg.gsmControl;
+  o["gsmPin"] = cfg.gsmPin;
   o["otaNetwork"] = cfg.otaNetwork;
 }
 
@@ -296,6 +380,8 @@ void settingsFromJson(JsonObjectConst o, Settings& s) {
   };
   str("wifiSsid", s.wifiSsid);
   str("wifiPassword", s.wifiPassword);
+  str("wifi2Ssid", s.wifi2Ssid);
+  str("wifi2Password", s.wifi2Password);
   str("apSsid", s.apSsid);
   str("apPassword", s.apPassword);
   str("hostname", s.hostname);
@@ -317,6 +403,14 @@ void settingsFromJson(JsonObjectConst o, Settings& s) {
   str("ntpServer", s.ntpServer);
   str("tz", s.tz);
   boolean("displayEnabled", s.displayEnabled);
+  boolean("ledEnabled", s.ledEnabled);
+  u8("ledMode", s.ledMode);
+  if (s.ledMode == 0) {  // backup from 1.28.0 with the LED off
+    s.ledEnabled = false;
+    s.ledMode = 2;
+  }
+  u8("ledPin", s.ledPin);
+  u8("ledBrightness", s.ledBrightness);
   boolean("mqttEnabled", s.mqttEnabled);
   boolean("homekitEnabled", s.homekitEnabled);
   str("ip150Password", s.ip150Password);
@@ -332,5 +426,14 @@ void settingsFromJson(JsonObjectConst o, Settings& s) {
   boolean("mqttRetainPanel", s.mqttRetainPanel);
   boolean("haDiscovery", s.haDiscovery);
   str("haPrefix", s.haPrefix);
+  boolean("gsmEnabled", s.gsmEnabled);
+  u8("gsmRxPin", s.gsmRxPin);
+  u8("gsmTxPin", s.gsmTxPin);
+  str("gsmNumbers", s.gsmNumbers);
+  boolean("gsmCall", s.gsmCall);
+  boolean("gsmArmEvents", s.gsmArmEvents);
+  boolean("gsmStatusCmd", s.gsmStatusCmd);
+  boolean("gsmControl", s.gsmControl);
+  str("gsmPin", s.gsmPin);
   boolean("otaNetwork", s.otaNetwork);
 }

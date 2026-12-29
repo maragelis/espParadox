@@ -2,6 +2,9 @@
 
 #include <Preferences.h>
 
+#include "alarmlock.h"
+#include "zonelabel.h"
+
 namespace {
 
 paradox::Panel* panel = nullptr;
@@ -82,19 +85,31 @@ uint32_t zonesRevision() { return revision; }
 
 const char* zoneSensorName(ZoneSensor s) { return s == ZoneSensor::Motion ? "motion" : "contact"; }
 
+bool zonesRetrieved() { return panel->labelsValid() || panel->definitionsValid(); }
+
+bool zoneAutoShown(int z) {
+  const auto& zone = panel->zone(z);
+  if (zone.definitionKnown()) return zone.panelEnabled();
+  if (customLabel[z][0]) return true;  // named on the bridge: in use
+  return panel->labelsValid() && !zoneLabelIsDefault(zone.label, z + 1);
+}
+
 bool zoneEnabled(int z) {
   switch (mode[z]) {
     case ZoneMode::Enabled: return true;
     case ZoneMode::Disabled: return false;
-    default: return panel->zone(z).panelEnabled();
+    default: return zoneAutoShown(z);
   }
 }
 
 bool zoneSet(int z, const String& label, ZoneMode m, ZoneSensor s) {
   if (z < 0 || z >= paradox::kZones || label.length() > kCustomLabelLen) return false;
-  strlcpy(customLabel[z], label.c_str(), sizeof customLabel[z]);
-  mode[z] = m;
-  sensor[z] = s;
+  {
+    AlarmLock lock;  // the alarm task uses the names in SMS texts
+    strlcpy(customLabel[z], label.c_str(), sizeof customLabel[z]);
+    mode[z] = m;
+    sensor[z] = s;
+  }
   revision++;
   Preferences prefs;
   prefs.begin(kZonesNs, false);
@@ -115,6 +130,7 @@ void zonesResetLocal() {
   prefs.begin(kZonesNs, false);
   prefs.clear();
   prefs.end();
+  AlarmLock lock;
   for (int z = 0; z < paradox::kZones; z++) {
     customLabel[z][0] = '\0';
     mode[z] = ZoneMode::Auto;

@@ -9,11 +9,15 @@
 #include <ESPmDNS.h>
 #include <Preferences.h>
 #include <WiFi.h>
+#include <WiFiUdp.h>
 #include <time.h>
 
+#include "alarmlock.h"
+#include "captivedns.h"
 #include "config.h"
 #include "display.h"
 #include "events.h"
+#include "gsm.h"
 #include "homekit.h"
 #include "passthrough.h"
 #include "mqtt.h"
@@ -21,21 +25,65 @@
 #include "net.h"
 #include "paradox.h"
 #include "settings.h"
+#include "shortname.h"
+#include "statusled.h"
 #include "version.h"
 #include "zones.h"
 #include "web.h"
+#include "wifipick.h"
 
+// The alarm task runs the panel link and the SMS modem at a higher priority than loop(), so a
+// slow web page, MQTT broker or HomeKit pairing can't delay an alarm text. Everything in
+// loop() uses `panel`, a copy of the driver's state refreshed by panel.sync().
+static paradox::Panel panelDriver;
 static paradox::Panel panel;
+static TaskHandle_t alarmTaskHandle = nullptr;
+
+static void alarmStep() {
+  AlarmLock lock;
+  panelDriver.loop();
+  gsmLoop();
+}
+
+static void alarmTask(void*) {
+  for (;;) {
+    alarmStep();
+    vTaskDelay(pdMS_TO_TICKS(5));
+  }
+}
 static void memStep(const char* step);  // boot memory log (below)
 
 // ---------------------------------------------------------------------------
-// WiFi: station mode if configured, with an access point fallback.
+// WiFi: station mode if configured (main + optional second network, see wifipick.h), with an
+// access point fallback.
 
 static bool apActive = false;
-static uint32_t lastStaOkMs = 0;
-static constexpr uint32_t kApFallbackMs = 30000;
+static WifiPicker picker;
+static constexpr int kReturnRssi = -75;  // go back to the main network from this signal up
 
 static bool staConfigured() { return cfg.wifiSsid.length() > 0; }
+static const String& targetSsid() { return picker.onSecond() ? cfg.wifi2Ssid : cfg.wifiSsid; }
+
+// While the access point is open every DNS name leads to the bridge: phones then show its page.
+static WiFiUDP dnsUdp;
+
+static void captiveDnsLoop() {
+  IPAddress ap = WiFi.softAPIP();
+  const uint8_t ip[4] = {ap[0], ap[1], ap[2], ap[3]};
+  uint8_t buf[512];
+  for (int i = 0; i < 8; i++) {
+    int size = dnsUdp.parsePacket();
+    if (size <= 0) return;
+    int n = dnsUdp.read(buf, sizeof buf);
+    IPAddress from = dnsUdp.remoteIP();
+    if (size > (int)sizeof buf || n <= 0 || from[0] != ap[0] || from[1] != ap[1] || from[2] != ap[2]) continue;
+    size_t len = captiveDnsReply(buf, n, sizeof buf, ip);
+    if (!len) continue;
+    dnsUdp.beginPacket(from, dnsUdp.remotePort());
+    dnsUdp.write(buf, len);
+    dnsUdp.endPacket();
+  }
+}
 
 // Last IP number for the name suffix (0 = unknown yet -> no suffix).
 static uint8_t hostOctet = 0;  // remembered / current IP number
@@ -72,6 +120,7 @@ static void loadHostOctet() {
 }
 
 static void startMdns() {
+  shortNameRelease();
   if (!MDNS.begin(hostName.c_str())) return;
   MDNS.addService("http", "tcp", 80);
   // Dedicated service so apps (Homey, ...) can find the bridge: _paradox._tcp
@@ -88,6 +137,8 @@ static void startMdns() {
 static void checkHostOctet() {
   uint8_t octet = WiFi.localIP()[3];
   if (octet == hostOctet) return;
+  // Second network: keep the main network's name, or the MQTT topics would change with it.
+  if (picker.onSecond() && hostOctet) return;
   Preferences p;
   p.begin("net", false);
   p.putUChar("octet", octet);
@@ -99,14 +150,20 @@ static void checkHostOctet() {
     return;
   }
   hostName = makeHostname(octet);  // also moves the MQTT base topic suffix
+  shortNameRelease();
   MDNS.end();
   startMdns();
   Serial.printf("[wifi] network name now %s.local\n", hostName.c_str());
 }
 
-// Static IP (Settings -> WiFi): must be set before WiFi.begin(). DHCP otherwise.
+// Static IP (Settings -> WiFi): must be set before WiFi.begin(). DHCP otherwise, and always
+// on the second network.
 static void applyStaticIp() {
   if (!cfg.staticIp) return;
+  if (picker.onSecond()) {
+    WiFi.config(IPAddress(0, 0, 0, 0), IPAddress(0, 0, 0, 0), IPAddress(0, 0, 0, 0));  // back to DHCP
+    return;
+  }
   IPAddress ip, mask, gw, d1, d2;
   if (!ip.fromString(cfg.ip) || !mask.fromString(cfg.subnet) || !gw.fromString(cfg.gateway)) {
     Serial.println("[wifi] static IP settings invalid - using DHCP");
@@ -120,25 +177,114 @@ static void applyStaticIp() {
     Serial.println("[wifi] could not set the static IP - using DHCP");
 }
 
+static void joinWifi() {
+  Serial.printf("[wifi] joining '%s'%s\n", targetSsid().c_str(), picker.onSecond() ? " (second network)" : "");
+  applyStaticIp();
+  WiFi.begin(targetSsid().c_str(), (picker.onSecond() ? cfg.wifi2Password : cfg.wifiPassword).c_str());
+}
+
 static void startAp() {
   WiFi.mode(staConfigured() ? WIFI_AP_STA : WIFI_AP);
   // An AP password shorter than 8 characters is invalid; fall back to an open AP.
   const char* pass = cfg.apPassword.length() >= 8 ? cfg.apPassword.c_str() : nullptr;
   WiFi.softAP(cfg.apSsid.c_str(), pass);
+  dnsUdp.begin(53);
   apActive = true;
   Serial.printf("[wifi] access point '%s' at %s\n", cfg.apSsid.c_str(),
                 WiFi.softAPIP().toString().c_str());
+}
+
+// ---- first set-up (captive portal page) ----
+
+static constexpr uint32_t kTryMs = 25000;       // time to join
+static constexpr uint32_t kHoldMs = 2 * 60000;  // access point stays open after joining
+static bool trying = false, tryStarted = false, setupJoined = false;
+static uint32_t tryMs = 0, tryBeginMs = 0, joinedMs = 0;
+static String trySsid, tryPassword, setupError;
+// Written by the WiFi event task.
+static volatile uint8_t staReason = 0, staBadPassword = 0;
+static volatile bool staDropped = false;
+
+static bool setupHold() { return setupJoined && millis() - joinedMs < kHoldMs; }
+
+NetSetup netSetup() {
+  SetupState s = trying ? SetupState::Joining : setupHold() ? SetupState::Joined
+                 : staConfigured() ? SetupState::Locked : SetupState::Open;
+  return {s, trySsid, setupError};
+}
+
+void netSetupJoin(const String& ssid, const String& password) {
+  if (trying || staConfigured()) return;
+  trySsid = ssid;
+  tryPassword = password;
+  setupError = "";
+  tryMs = millis();
+  tryStarted = false;
+  trying = true;
+}
+
+static void tryBegin() {
+  staDropped = false;
+  tryBeginMs = millis();
+  WiFi.begin(trySsid.c_str(), tryPassword.c_str());
+}
+
+static void setupLoop() {
+  if (!trying) return;
+  uint32_t now = millis();
+  if (!tryStarted) {
+    if (now - tryMs < 700) return;  // let the page get its answer: joining can move the access point
+    Serial.printf("[wifi] set-up page: trying '%s'\n", trySsid.c_str());
+    tryStarted = true;
+    staReason = staBadPassword = 0;
+    WiFi.mode(WIFI_AP_STA);
+    WiFi.setSleep(false);
+    WiFi.setAutoReconnect(false);  // the retries are made here
+    tryBegin();
+    return;
+  }
+  if (WiFi.status() == WL_CONNECTED && WiFi.SSID() == trySsid) {
+    {
+      AlarmLock lock;
+      cfg.wifiSsid = trySsid;
+      cfg.wifiPassword = tryPassword;
+    }
+    settingsSave();
+    tryPassword = "";
+    trying = false;
+    setupJoined = true;
+    joinedMs = now;
+    WiFi.setAutoReconnect(true);
+    picker.begin(now, cfg.wifi2Ssid.length() > 0);
+    Serial.println("[wifi] network saved");
+    return;
+  }
+  if (staBadPassword >= 3 || now - tryMs > kTryMs) {
+    setupError = staBadPassword       ? "The bridge could not log in to this network. The password is probably wrong."
+                 : staReason == 201   ? "The bridge can't find this network. Is it in range, and 2.4 GHz?"
+                                      : "The bridge could not join this network. Try again, or move it closer to the router.";
+    Serial.printf("[wifi] set-up page: could not join (reason %u)\n", staReason);
+    trying = false;
+    tryPassword = "";
+    WiFi.disconnect(false, false);
+    return;
+  }
+  if (staDropped && now - tryBeginMs > 1500) tryBegin();
 }
 
 void netBegin() {
   loadHostOctet();
   WiFi.setHostname(hostName.c_str());
   Serial.printf("[wifi] network name %s.local\n", hostName.c_str());
-  if (staConfigured()) {
+  {
     // Log why the station drops / fails to join (reason codes: esp_wifi_types.h,
     // e.g. 2 auth expired, 15 wrong password / handshake timeout, 201 network not found).
     WiFi.onEvent(
         [](WiFiEvent_t, WiFiEventInfo_t info) {
+          uint8_t r = info.wifi_sta_disconnected.reason;
+          staReason = r;
+          if (r == 2 || r == 15 || r == 202 || r == 204) staBadPassword = staBadPassword + 1;
+          staDropped = true;
           static uint32_t lastLog = 0;
           if (millis() - lastLog > 5000) {
             lastLog = millis();
@@ -146,54 +292,84 @@ void netBegin() {
           }
         },
         ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+  }
+  if (staConfigured()) {
     WiFi.mode(WIFI_STA);
     WiFi.setSleep(false);  // more reliable joins / lower latency
-    applyStaticIp();
     WiFi.setAutoReconnect(true);
-    WiFi.begin(cfg.wifiSsid.c_str(), cfg.wifiPassword.c_str());
-    Serial.printf("[wifi] joining '%s'\n", cfg.wifiSsid.c_str());
+    picker.begin(millis(), cfg.wifi2Ssid.length() > 0);
+    joinWifi();
   } else {
     startAp();
   }
-  lastStaOkMs = millis();
   configTzTime(cfg.tz.c_str(), cfg.ntpServer.c_str());
   startMdns();
 }
 
 void netLoop() {
+  if (apActive) captiveDnsLoop();
+  setupLoop();
   if (!staConfigured()) return;
   static bool wasConnected = false;
+  static bool scanning = false;
   bool connected = WiFi.status() == WL_CONNECTED;
+  // Just after a switch the old link can still be reported: check the name first.
+  if (connected && !wasConnected && WiFi.SSID() != targetSsid()) connected = false;
   if (connected) {
-    lastStaOkMs = millis();
     if (!wasConnected) {
-      Serial.printf("[wifi] connected, IP %s\n", WiFi.localIP().toString().c_str());
+      Serial.printf("[wifi] connected to '%s', IP %s\n", targetSsid().c_str(), WiFi.localIP().toString().c_str());
       checkHostOctet();
       if (millis() < 60000) memStep("wifi connected");
     }
-    if (apActive) {
+    if (apActive && !setupHold()) {
+      dnsUdp.stop();
       WiFi.softAPdisconnect(true);
       WiFi.mode(WIFI_STA);
       apActive = false;
     }
-  } else {
-    // Auto-reconnect doesn't retry after a failed first join, so retry ourselves -
-    // unless HomeKit is on: HomeSpan then does the reconnects (two would collide).
-    static uint32_t lastBeginMs = 0;
-    if (!cfg.homekitEnabled && millis() - lastBeginMs > 15000 && millis() - lastStaOkMs > 15000) {
-      lastBeginMs = millis();
-      Serial.printf("[wifi] retrying '%s'\n", cfg.wifiSsid.c_str());
-      WiFi.disconnect(false, false);
-      applyStaticIp();
-      WiFi.begin(cfg.wifiSsid.c_str(), cfg.wifiPassword.c_str());
-    }
-    if (!apActive && millis() - lastStaOkMs > kApFallbackMs) {
-      Serial.println("[wifi] can't join network, starting access point (still retrying)");
-      startAp();
-    }
   }
   wasConnected = connected;
+  shortNameLoop(connected, cfg.hostname, hostName);
+
+  auto rejoin = [] {
+    WiFi.disconnect(false, false);
+    joinWifi();
+    wasConnected = false;
+  };
+  if (scanning) {  // looking for the main network, in the background
+    int n = WiFi.scanComplete();
+    if (n != WIFI_SCAN_RUNNING) {
+      scanning = false;
+      bool usable = false;
+      for (int i = 0; i < n; i++)
+        if (WiFi.SSID(i) == cfg.wifiSsid && WiFi.RSSI(i) >= kReturnRssi) usable = true;
+      WiFi.scanDelete();
+      if (connected && !passthroughMode() && picker.scanResult(millis(), usable)) {
+        Serial.println("[wifi] the main network is back");
+        rejoin();
+        return;
+      }
+    }
+  }
+  // Auto-reconnect doesn't retry after a failed first join, so the picker does.
+  switch (picker.tick(millis(), connected, apActive)) {
+    case WifiPicker::Join:
+      rejoin();
+      break;
+    case WifiPicker::OpenAp:
+      Serial.println("[wifi] can't join a network, starting access point (still retrying)");
+      startAp();
+      break;
+    case WifiPicker::Scan:
+      if (!passthroughMode())  // don't disturb a BabyWare session
+        scanning = WiFi.scanNetworks(true, false, false, 200, 0, cfg.wifiSsid.c_str()) == WIFI_SCAN_RUNNING;
+      break;
+    case WifiPicker::None:
+      break;
+  }
 }
+
+bool netApActive() { return apActive; }
 
 NetInfo netInfo() {
   NetInfo n;
@@ -209,7 +385,8 @@ NetInfo netInfo() {
   n.dns2 = n.staConnected ? WiFi.dnsIP(1).toString() : String();
   n.apSsid = cfg.apSsid;
   n.apPassword = cfg.apPassword.length() >= 8 ? cfg.apPassword : String("(open)");
-  n.wantedSsid = cfg.wifiSsid;
+  n.wantedSsid = targetSsid();
+  n.onSecond = picker.onSecond();
   n.apIp = apActive ? WiFi.softAPIP().toString() : String();
   n.timeValid = time(nullptr) > 1700000000;
   return n;
@@ -235,6 +412,7 @@ static void printHelp() {
       "  beep\n"
       "  time                    set panel clock from NTP\n"
       "  raw <on|off>            hex dump serial frames\n"
+      "  gsm [test|call]         SMS modem status / test SMS / test call to all numbers\n"
       "  config                  show saved settings (passwords hidden)\n"
       "  config reset            erase saved settings and reboot to config.h defaults\n"
       "  reboot");
@@ -259,6 +437,8 @@ static void printStatus() {
   const char* t[32];
   int nt = listTroubles(panel.system(), t, 32);
   for (int k = 0; k < nt; k++) Serial.printf("Trouble: %s\n", t[k]);
+  if (alarmTaskHandle)
+    Serial.printf("Alarm task: %u bytes of stack never used\n", (unsigned)uxTaskGetStackHighWaterMark(alarmTaskHandle));
   if (panel.lastAction()[0]) Serial.printf("Last action: %s\n", panel.lastAction());
 }
 
@@ -334,6 +514,15 @@ static void handleCommand(String line) {
     Serial.println("connecting");
   } else if (c == "reread") {
     report(panel.rereadConfig());
+  } else if (c == "gsm") {
+    GsmInfo g = gsmInfo();
+    Serial.printf("modem: %s  queued %d  sent %lu  failed %lu%s\n", g.status.c_str(), g.queued, (unsigned long)g.sent,
+                  (unsigned long)g.failed, g.locked ? "  SMS control locked" : "");
+    if (a1[0]) {
+      String m;
+      gsmTest(String(a1) == "call", m);
+      Serial.println(m);
+    }
   } else if (c == "beep") report(panel.beep());
   else if (c == "time") {
     if (!netInfo().timeValid) {
@@ -351,10 +540,10 @@ static void handleCommand(String line) {
     ESP.restart();
   } else if (c == "config") {
     Serial.printf(
-        "wifi ssid '%s'  ap ssid '%s'  hostname '%s'  web user '%s'\n"
+        "wifi ssid '%s'  second '%s'  ap ssid '%s'  hostname '%s'  web user '%s'\n"
         "uart rx %u tx %u  login %s  labels %d\n"
         "ntp '%s'  tz '%s'  display %d\n",
-        cfg.wifiSsid.c_str(), cfg.apSsid.c_str(), cfg.hostname.c_str(), cfg.webUser.c_str(),
+        cfg.wifiSsid.c_str(), cfg.wifi2Ssid.c_str(), cfg.apSsid.c_str(), cfg.hostname.c_str(), cfg.webUser.c_str(),
         cfg.rxPin, cfg.txPin, cfg.loginMethod == 1 ? "user code" : "PC password", cfg.readLabels, cfg.ntpServer.c_str(),
         cfg.tz.c_str(), cfg.displayEnabled);
   } else if (c == "reboot") {
@@ -405,13 +594,19 @@ void setup() {
   memStep("start");
   settingsLoad();
   pinMode(BUTTON_RESET, INPUT_PULLUP);
-  Serial.printf("Board: %s\n", cfg.displayEnabled ? "TTGO T-Display (display on)" : "generic ESP32 (display off)");
+  Serial.printf("Board: %s\n", cfg.displayEnabled ? "TTGO T-Display (display on)" : CONFIG_IDF_TARGET " (no display)");
+#if CONFIG_IDF_TARGET_ESP32S3
+  Serial.printf("Flash: %u MB  PSRAM: %u KB\n", (unsigned)(ESP.getFlashChipSize() >> 20), (unsigned)(ESP.getPsramSize() >> 10));
+#endif
 
   displayBegin();  // does nothing when the display is disabled
   memStep("display");
 
+  Serial2.setRxBufferSize(2048);  // ~2 s of panel data (default 256 bytes: ~0.25 s)
   Serial2.begin(PARADOX_BAUD, SERIAL_8N1, cfg.rxPin, cfg.txPin);
-  panel.begin(Serial2);
+  panelDriver.begin(Serial2);
+  panelDriver.onEvent = gsmEvent;  // straight from the alarm task
+  panel.attach(panelDriver);
   zonesBegin(panel);  // local zone settings + cached panel configuration
   panel.onEvent = [](const paradox::Event& e) {
     char text[96];
@@ -421,6 +616,12 @@ void setup() {
     mqttPublishEvent(e);
   };
   memStep("panel + zones");
+
+  gsmBegin(panelDriver);
+  // Started before WiFi: the panel link and SMS don't need it.
+  xTaskCreateUniversal(alarmTask, "alarm", 8192, nullptr, 3, &alarmTaskHandle, ARDUINO_RUNNING_CORE);
+  if (!alarmTaskHandle) Serial.println("[alarm] could not start the task - running in the main loop");
+  memStep("gsm + alarm task");
 
   netBegin();
   memStep("wifi + mdns");
@@ -433,6 +634,7 @@ void setup() {
   passthroughBegin(panel, Serial2);  // BabyWare pass-through (off until switched on)
   otaBegin();
   memStep("babyware + ota");
+  statusLedBegin();
   Serial.println("Type 'help' for console commands.");
 }
 
@@ -449,6 +651,7 @@ static void resetButtonLoop() {
       Serial.println("[settings] reset button held at start-up - keep holding 10 s to erase settings");
     }
     uint32_t held = millis() - downSince;
+    statusLedResetHeld(true);
     if (held / 1000 != lastShown) {
       lastShown = held / 1000;
       char msg[40];
@@ -464,6 +667,7 @@ static void resetButtonLoop() {
     }
   } else if (downSince) {
     downSince = 0;
+    statusLedResetHeld(false);
     lastShown = 0;
     Serial.println("[settings] reset cancelled (button released)");
     displayMessage("Reset cancelled");
@@ -471,18 +675,20 @@ static void resetButtonLoop() {
 }
 
 void loop() {
+  if (!alarmTaskHandle) alarmStep();
+  panel.sync();  // fresh copy of the panel state; new events -> console, MQTT
   resetButtonLoop();
   netLoop();
   passthroughLoop();
   webLoop();
   consoleLoop();
+  statusLedLoop(panel);
   if (passthroughMode()) {
     // BabyWare mode: panel driver, MQTT, HomeKit, network OTA and display pages stay
     // stopped until the bridge reboots.
     displayLoop(panel);  // backlight button only (notice is frozen)
     return;
   }
-  panel.loop();
   otaLoop();
   mqttLoop();
   homekitLoop();

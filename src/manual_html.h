@@ -46,6 +46,7 @@ th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertic
 <li><a href="#zones">Zones</a></li>
 <li><a href="#smarthome">Smart home: MQTT or HomeKit</a></li>
 <li><a href="#homey">Homey app</a></li>
+<li><a href="#sms">SMS alerts and calls (SIM800L)</a></li>
 <li><a href="#babyware">BabyWare through the bridge</a></li>
 <li><a href="#updates">Firmware updates and backups</a></li>
 <li><a href="#recovery">Forgot the password / can't reach the bridge</a></li>
@@ -79,8 +80,8 @@ Your panel keeps protecting the house on its own. Don't rely on Homey, Home Assi
 
 <section id="wiring"><h2>3. Wiring and power</h2>
 <div class="tw"><table><tr><th>Panel serial connector</th><th>ESP32</th></tr>
-<tr><td>TX (5 V signal)</td><td>through a <b>voltage divider</b> (1&nbsp;k&Omega; in series, 2&nbsp;k&Omega; to GND) to the RX pin (factory: GPIO27)</td></tr>
-<tr><td>RX</td><td>TX pin (factory: GPIO26) - the 3.3 V signal is read fine by the panel</td></tr>
+<tr><td>TX (5 V signal)</td><td>through a <b>voltage divider</b> (1&nbsp;k&Omega; in series, 2&nbsp;k&Omega; to GND) to the RX pin (factory: GPIO27, ESP32-S3: GPIO4)</td></tr>
+<tr><td>RX</td><td>TX pin (factory: GPIO26, ESP32-S3: GPIO5) - the 3.3 V signal is read fine by the panel</td></tr>
 <tr><td>GND</td><td>GND</td></tr></table></div>
 <ul>
 <li>The pins can be changed on <i>Settings &rarr; System &rarr; Panel connection pins</i>. Avoid GPIO12 - the board may not start with the panel connected to it (that's why it isn't offered).</li>
@@ -91,8 +92,8 @@ Your panel keeps protecting the house on its own. Don't rely on Homey, Home Assi
 <section id="first"><h2>4. First start</h2>
 <ol>
 <li>Power the bridge. If it doesn't know a WiFi network (or can't join it for 30 seconds) it opens its own WiFi: <b>ParadoxBridge</b> (factory password <code>paradox123</code>).</li>
-<li>Connect to it and open <code>http://192.168.4.1</code>. Log in with <code>admin</code> / <code>changeme</code>.</li>
-<li><i>Settings &rarr; Network</i>: choose your WiFi (<b>Scan</b> lists networks), enter its password, press <b>Save</b>. The bridge reboots and joins your network; the display shows its new address. It's also reachable as <code>http://paradox-&lt;last number of its IP&gt;.local</code> (e.g. <code>paradox-84.local</code> at 192.168.2.84), so two bridges on one network never clash.</li>
+<li>Join it with your phone or computer. The WiFi set-up page opens by itself (otherwise open <code>http://192.168.4.1</code>). Choose your WiFi, enter its password and press <b>Connect</b>. No login is needed until the bridge has joined a network for the first time.</li>
+<li>The bridge joins your network and the page shows its new address (the display does too). Connect your phone to your own WiFi again and open that address, or <code>http://paradox.local</code>. Log in there with <code>admin</code> / <code>changeme</code>. If the password is wrong, the page says so and you can try again. It's also reachable as <code>http://paradox-&lt;last number of its IP&gt;.local</code> (e.g. <code>paradox-84.local</code> at 192.168.2.84), so two bridges on one network never clash.</li>
 <li><i>Settings &rarr; Security</i>: change the password.</li>
 <li><i>Settings &rarr; Panel</i>: choose the login method (next section) and Save.</li>
 <li><i>System &rarr; Backup</i>: download a backup once everything works.</li>
@@ -131,10 +132,11 @@ Your panel keeps protecting the house on its own. Don't rely on Homey, Home Assi
 <p>Change anything on any tab, then press the single <b>Save</b> button (top right; it shows <b>Save &bull;</b> when something is unsaved). Bridge settings reboot the bridge; zone changes and the password don't.</p>
 <div class="tw"><table>
 <tr><th>Tab</th><th>Contents</th></tr>
-<tr><td>Network</td><td>WiFi, <b>IP address: DHCP or static</b> (Use current values fills it in), hostname, fallback access point</td></tr>
+<tr><td>Network</td><td>WiFi, <b>IP address: DHCP or static</b> (Use current values fills it in), hostname, <b>second WiFi network</b> (backup), fallback access point</td></tr>
 <tr><td>Panel</td><td>Login method, PC password [911] or user code, read configuration from panel</td></tr>
 <tr><td>Zones</td><td>Name, contact / motion, Auto / Always / Never per zone</td></tr>
 <tr><td>Smart home</td><td>Nothing / MQTT / Apple HomeKit and their settings</td></tr>
+<tr><td>SMS</td><td>SIM800L modem: phone numbers, alerts, commands by SMS</td></tr>
 <tr><td>Security</td><td>Web user, change password</td></tr>
 <tr><td>System</td><td>Board / display, panel pins, time zone, network firmware upload, reset to defaults, backup / restore, firmware update</td></tr>
 </table></div>
@@ -143,7 +145,7 @@ Your panel keeps protecting the house on its own. Don't rely on Homey, Home Assi
 <section id="zones"><h2>9. Zones</h2>
 <ul>
 <li><b>Name on the bridge:</b> leave empty to use the panel's label.</li>
-<li><b>Show:</b> <i>Auto</i> follows the panel, <i>Always</i> / <i>Never</i> override it. Hidden zones disappear everywhere (page, display, Homey, MQTT, Home Assistant, HomeKit).</li>
+<li><b>Show:</b> <i>Auto</i> follows the panel: a zone is hidden if it is disabled there, or if the panel gave no information about it (not read yet, or only a factory name such as "Zone 09" on panels whose zone definitions can't be read). <i>Always</i> / <i>Never</i> override it. Hidden zones disappear everywhere (page, display, Homey, MQTT, Home Assistant, HomeKit).</li>
 <li><b>Sensor:</b> contact (door / window) or motion - used by Home Assistant, HomeKit and the Homey app.</li>
 <li><b>Re-read panel configuration</b> reads the labels again (read only).</li>
 </ul>
@@ -174,6 +176,27 @@ Your panel keeps protecting the house on its own. Don't rely on Homey, Home Assi
 <li>Timeline entries say who armed / disarmed. Homey doesn't tell apps which Homey user tapped a button - use the flow card <i>Set alarm mode &hellip; as [who]</i> (e.g. with the Name tag of a presence trigger) to record a person.</li>
 <li><b>Changed the bridge password?</b> Update it in the app settings too, or the devices become unavailable.</li>
 </ul></section>
+
+<section id="sms"><h2>SMS alerts and calls (SIM800L modem)</h2>
+<p>With a SIM800L module and a SIM card, the bridge texts you on an alarm, tamper, AC failure or low panel battery, and can ring you on an alarm. It works without WiFi or internet.</p>
+<div class="tw"><table>
+<tr><th>SIM800L</th><th>Connect to</th></tr>
+<tr><td>TXD</td><td>GPIO33 (RX; ESP32-S3: GPIO6), directly</td></tr>
+<tr><td>RXD</td><td>GPIO32 (TX; ESP32-S3: GPIO7) through 1 k&Omega;, plus 4.7 k&Omega; from RXD to GND (the modem's pins are 2.8 V)</td></tr>
+<tr><td>VCC</td><td>Its own <b>4.0 V</b> supply that can deliver <b>2 A</b>, with a 1000 &micro;F capacitor close to the module</td></tr>
+<tr><td>GND</td><td>Supply GND <b>and</b> the bridge's GND</td></tr>
+</table></div>
+<div class="warn"><b>Never power the modem from the ESP32's 3.3 V or 5 V pin</b>, or straight from the panel's 12 V. More than 4.4 V damages it; a weak supply makes it restart when it sends.</div>
+<p>The SIM800L only works on <b>2G</b>: check that your operator still offers it. Turn the SIM card's PIN off with a phone first. For alerts during a power cut, the bridge and the modem must run from the panel's battery-backed supply; check that it can deliver the current.</p>
+<p>Settings &rarr; <b>SMS</b>: turn the modem on, enter 1 to 4 numbers with country code, save, then press <b>Send test SMS</b>. Greek zone names are sent in Latin letters.</p>
+<div class="tw"><table>
+<tr><th>Text this</th><th>To</th></tr>
+<tr><td><code>STATUS</code></td><td>Get area states, power, battery and open zones</td></tr>
+<tr><td><code>ARM pin</code>, <code>STAY pin</code>, <code>SLEEP pin</code>, <code>DISARM pin</code></td><td>Arm or disarm all areas in use; add <code>1</code> or <code>2</code> for one area</td></tr>
+<tr><td><code>HELP</code></td><td>List the commands</td></tr>
+</table></div>
+<p>Only the listed numbers are answered. Arming and disarming by SMS is off until you turn it on and set a PIN. Sender numbers can be faked, so the PIN is the real protection: don't reuse a keypad code. Five wrong PINs lock SMS control for an hour, and texts delivered more than 10 minutes late are ignored.</p>
+<p>A duress alarm sends the SMS but doesn't ring, so a phone nearby doesn't give it away. The SMS still arrives on every listed phone.</p></section>
 
 <section id="babyware"><h2>BabyWare through the bridge</h2>
 <p>BabyWare can reach the panel through the bridge in two ways. <b>Easiest: the IP connection</b> - the bridge answers like an IP150 module:</p>
@@ -213,8 +236,9 @@ Your panel keeps protecting the house on its own. Don't rely on Homey, Home Assi
 <h3>Can't find the bridge on the network</h3>
 <ul>
 <li>Look at the display - it shows the current IP address (or the access point).</li>
-<li>Try <code>http://paradox-&lt;last IP number&gt;.local</code> (e.g. <code>paradox-84.local</code>), or your router's list of devices.</li>
-<li>If it can't join your WiFi for 30 seconds it opens the <b>ParadoxBridge</b> access point; connect and open <code>http://192.168.4.1</code>.</li>
+<li>Try <code>http://paradox.local</code> (with several bridges: the first one), <code>http://paradox-&lt;last IP number&gt;.local</code> (e.g. <code>paradox-84.local</code>), or your router's list of devices.</li>
+<li>If you set a second WiFi network, the bridge may be on that one (display: network name in yellow), with another IP address. It goes back to the main network by itself.</li>
+<li>If it can't join your WiFi for 30 seconds (45 with a second network) it opens the <b>ParadoxBridge</b> access point; connect and open <code>http://192.168.4.1</code>.</li>
 <li>After a wrong static IP: reset the settings (above) or join the access point.</li>
 </ul></section>
 
@@ -251,6 +275,7 @@ Your panel keeps protecting the house on its own. Don't rely on Homey, Home Assi
 <tr><td><code>bypass 5</code>, <code>pgm 2 on</code>, <code>beep</code></td><td>Panel actions</td></tr>
 <tr><td><code>panel connect|disconnect</code></td><td>Session control</td></tr>
 <tr><td><code>config</code> / <code>config reset</code></td><td>Show settings / reset them to factory defaults</td></tr>
+<tr><td><code>gsm</code>, <code>gsm test</code>, <code>gsm call</code></td><td>SMS modem status / test SMS / test call</td></tr>
 <tr><td><code>raw on|off</code></td><td>Show every frame exchanged with the panel (diagnostics)</td></tr>
 <tr><td><code>reboot</code></td><td>Restart</td></tr>
 </table></div></section>

@@ -56,5 +56,23 @@
 //   1.20.3 /api/status streamed in 1 KB pieces (was one 18 KB String: ~40 KB RAM peak per request)
 //   1.20.4 Display frame buffer 8-bit (32 KB instead of 65 KB RAM)
 //   1.20.5 Manual: fixed garbled bridge address lines
-//   1.20.6 Live panel events were ignored while logged in (message type 0xE1 / 0xE2 instead of 0xE0)
-#define FW_VERSION "1.20.6"
+//   1.20.6 Live panel events were ignored while logged in (same fix as 1.29.1)
+//   1.22.0 SIM800L GSM modem (Settings -> SMS): SMS alerts, call on alarm, status and
+//          arm / disarm by SMS. (1.21.0 = ESP32-C5 build, branch esp32-c5)
+//   1.23.0 Panel link + SMS modem in their own higher-priority task; 2 KB panel serial buffer
+//   1.23.1 Settings: the SMS tab opens (it jumped back to Network)
+//   1.24.0 Second WiFi network: used when the main one fails, returns to the main one by itself.
+//          The bridge does the WiFi reconnects also with HomeKit on
+//   1.25.0 ESP32-S3 build (DevKitC-1 style boards, N16R8: 16 MB flash, 8 MB PSRAM, no display);
+//          restoring a backup from another board type keeps this board's pins
+//   1.26.0 First set-up page: joining ParadoxBridge opens a page with only the WiFi settings
+//          (captive portal, no login until the bridge has joined a network)
+//   1.27.0 Set-up page tries the network before saving it (no reboot) and shows the bridge's new
+//          address; also reachable as http://paradox.local (first bridge on the network)
+//   1.28.0 ESP32-S3: RGB status LED (Settings -> System: off / without armed state / everything)
+//   1.28.1 Status LED: separate on/off checkbox
+//   1.29.0 Zones the panel gave no information about are hidden (Auto); Auto shows named zones on
+//          panels without readable zone definitions
+//   1.29.1 Live panel events were ignored while logged in (message type 0xE1 / 0xE2 instead of 0xE0):
+//          event list, MQTT events and SMS alerts work now
+#define FW_VERSION "1.29.1"

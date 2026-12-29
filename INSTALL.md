@@ -82,6 +82,7 @@ Plug the board into the computer. Then choose the build for your board:
 |---|---|
 | LilyGO TTGO T-Display | `ttgo-t-display` |
 | Any other ESP32 | `esp32-generic` (screen off) |
+| ESP32-S3 N16R8 | `esp32-s3` (other pins: see the README) |
 
 **Find the board's port:**
 - Windows: `COM3`, `COM4` … (Device Manager → Ports)
@@ -112,18 +113,24 @@ see `=== Paradox serial bridge v… ===`.
 ## 5. First set-up: WiFi and password
 
 1. On a phone or laptop, join the bridge's own WiFi: **`ParadoxBridge`**, password **`paradox123`**.
-2. Open **http://192.168.4.1**. Log in with user **`admin`** and password **`changeme`**.
-3. Open **Settings → Network**. Press **Scan**, choose your WiFi, enter its password and press **Save**.
-4. The bridge reboots and joins your network. Find its new address:
+2. The WiFi set-up page opens by itself. If it doesn't, open **http://192.168.4.1**.
+3. Choose your WiFi, enter its password and press **Connect**. If the password is wrong, the page
+   says so and you can try again.
+4. The bridge joins your network and the page shows its new address. Connect your phone to your
+   own WiFi again and open it. Missed the address?
+   - Try **http://paradox.local** (with several bridges, this is the first one).
    - **T-Display:** the screen shows it.
    - **Any board:** try **http://paradox-&lt;last number of its IP&gt;.local**, e.g.
      `paradox-84.local` at 192.168.2.84. Or look in your router's device list.
-5. **Change the web password:** *Settings → Security*. The page warns you until you do.
+5. Log in there with user **`admin`** and password **`changeme`**. **Change the web password:** *Settings → Security*. The page warns you until you do.
 6. **Recommended:** give the bridge a fixed address. Either reserve one in your router (DHCP
    reservation), or use *Settings → Network → Static IP*. Its name and MQTT topics include the
    IP number, so they then never change.
 
-If the bridge can't join your WiFi within 30 seconds, the `ParadoxBridge` network comes back so
+Have a second access point or router? Enter it under *Settings → Network → Second WiFi network*;
+the bridge uses it when the main one fails.
+
+If the bridge can't join your WiFi within 30 seconds (45 with a second network), the `ParadoxBridge` network comes back so
 you can fix the settings.
 
 ## 6. Connect the panel
